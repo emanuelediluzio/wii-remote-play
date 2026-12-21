@@ -86,7 +86,7 @@ def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
     nbi = CRLF.join(nbi[i:i + 76] for i in range(0, len(nbi), 76))
     boundary = "wiiwake" + str(int(time.time()))
     return CRLF.join([
-        "From: wii-wake@local",
+        "From: wii-remote-play@local",
         f"To: {mlid}@wii.com",
         "Subject: wake",
         "Date: " + formatdate(usegmt=True),
@@ -98,7 +98,7 @@ def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
         f"--{boundary}",
         "Content-Type: TEXT/plain; CHARSET=utf-8",
         "",
-        "wii-wake",
+        "wii-remote-play",
         "",
         f"--{boundary}",
         "Content-Type: APPLICATION/octet-stream; name=NANDBOOTINFO",
@@ -116,7 +116,7 @@ def make_handler(state: State, cfg: argparse.Namespace):
     mlid = "w%016d" % cfg.friend_code
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "wii-wake/0.1"
+        server_version = "wii-remote-play-wake/0.1"
 
         def log_message(self, fmt, *args):
             sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
@@ -219,7 +219,7 @@ def main() -> None:
     cfg = p.parse_args()
     state = State(cfg.state)
     srv = ThreadingHTTPServer((cfg.host, cfg.port), make_handler(state, cfg))
-    print(f"wii-wake in ascolto su {cfg.host}:{cfg.port} (armato: {state.data['armed']})")
+    print(f"wake server in ascolto su {cfg.host}:{cfg.port} (armato: {state.data['armed']})")
     srv.serve_forever()
 
 
