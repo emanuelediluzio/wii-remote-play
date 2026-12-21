@@ -122,7 +122,19 @@ Formato della risposta non documentato su WiiBrew: va preso dal codice di Mail-G
 - [RiiConnect24/Flowcharts](https://github.com/RiiConnect24/Flowcharts): flussi check/send/receive/delete
 - [RiiConnect24/Mail-Patcher-old](https://github.com/RiiConnect24/Mail-Patcher-old): patcher di `nwc24msg.cfg` (C)
 
-## 7. Domande aperte
+## 7. Verifiche su un dump reale (dicembre 2026)
+
+Fatte con `tools/nand_extract.py` su un dump BootMii (`nand.bin` con ECC + `keys.bin`):
+
+- **Layout di `nwc24msg.cfg` confermato**: magic `WcCf`, versione 8, URL nei 5 slot nell'ordine account/check/receive/delete/send.
+- **Checksum confermato**: somma delle word **big-endian** dei primi 1020 byte. Il valore salvato coincide con quello calcolato.
+- Flag `wakeup` = `0`, come previsto.
+- Esiste **`nwc24msg.cbk`**, copia identica di `nwc24msg.cfg`. Probabilmente è un backup che KD usa se il `.cfg` è corrotto: **vanno modificati entrambi**.
+- **`misc.bin` offset `0x38` = 0**: la boot mail non è mai stata usata, quindi il gate di 24 h è aperto.
+- Su quella console gli URL di posta erano ancora quelli originali Nintendo, quindi la Wii Mail non era stata patchata. Nota: `check.cgi` è in **HTTP semplice**, mentre `receive.cgi` è HTTPS.
+- L'**Homebrew Channel** è installato in NAND come `00010001-4C554C5A` (`LULZ`): è il candidato naturale come titolo da avviare.
+
+## 8. Domande aperte
 
 1. KD verifica l'HMAC `res` di check.cgi?
 2. Formato esatto della risposta di receive.cgi e di come va allegato `NANDBOOTINFO`.

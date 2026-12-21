@@ -41,8 +41,8 @@ Quindi: **se controlliamo il server di posta della Wii, possiamo accenderla mand
 | # | Fase | Stato |
 |---|------|-------|
 | 1 | Raccolta della documentazione tecnica ([docs/research.md](docs/research.md)) | ✅ |
-| 2 | Tool per leggere/modificare `nwc24msg.cfg` (flag `wakeup`, URL, checksum) ([tools/nwc24msg.py](tools/nwc24msg.py)) | 🧪 da testare |
-| 3 | Dump di un `nwc24msg.cfg` reale e verifica del checksum | ⏳ |
+| 2 | Tool per leggere/modificare `nwc24msg.cfg` (flag `wakeup`, URL, checksum) ([tools/nwc24msg.py](tools/nwc24msg.py)) | ✅ |
+| 3 | Estrazione da dump NAND reale e verifica del checksum ([tools/nand_extract.py](tools/nand_extract.py)) | ✅ |
 | 4 | Server WC24 minimale sul Linux di casa (`check.cgi` / `receive.cgi` / `delete.cgi`) | ⏳ |
 | 5 | Costruzione della boot mail + allegato `NANDBOOTINFO` | ⏳ |
 | 6 | **Test su hardware: la Wii si accende?** | ⏳ |
@@ -79,15 +79,19 @@ wii-wake/
 ├── docs/
 │   └── research.md      # appunti tecnici dal reverse engineering (WiiBrew, RiiConnect24)
 ├── tools/
+│   ├── nand_extract.py  # estrae file da un dump NAND di BootMii (sola lettura)
 │   └── nwc24msg.py      # legge/modifica nwc24msg.cfg e ricalcola il checksum
 └── server/              # (in arrivo) server WC24 minimale
 ```
 
 ## 🔧 Uso del tool (sperimentale)
 
-Prima estrai `nwc24msg.cfg` dalla Wii (per esempio con un file manager homebrew o da un dump NAND), poi:
+Prima estrai `nwc24msg.cfg` dalla Wii, per esempio da un dump NAND di BootMii:
 
 ```bash
+# Estrae il file dal dump (sola lettura, serve: pip install cryptography)
+python3 tools/nand_extract.py nand.bin keys.bin get /shared2/wc24/nwc24msg.cfg nwc24msg.cfg
+
 # Mostra il contenuto e verifica il checksum
 python3 tools/nwc24msg.py info nwc24msg.cfg
 
