@@ -1,0 +1,132 @@
+# Appunti tecnici
+
+Raccolta di quanto documentato dalla community (soprattutto WiiBrew, wiki modificabile da chiunque). **Niente di questo è ancora stato verificato su hardware da questo progetto.**
+
+## 1. Cosa gira in standby (luce gialla)
+
+- `STM_IdleMode` (`/dev/stm/immediate`, ioctl `0x2004`) spegne la Wii in giallo "lasciando IOS in esecuzione per servire gli eventi WC24".
+- La CPU **Broadway (PowerPC) è spenta**; **Starlet (ARM) con IOS resta attivo**.
+- Il modulo **KD** (`/dev/net/kd`) in standby fa download HTTP(S), invia/riceve posta ed esegue script.
+- KD **non risulta in ascolto** su connessioni in entrata: fa polling verso i server.
+
+Fonti: [/dev/stm/immediate](https://wiibrew.org/wiki//dev/stm/immediate), [/dev/net/kd](https://wiibrew.org/wiki//dev/net/kd), [WiiConnect24](https://wiibrew.org/wiki/WiiConnect24)
+
+## 2. Ioctl di `/dev/stm/immediate`
+
+| Ioctl | Nome | Effetto |
+|---|---|---|
+| `0x2001` | STM_HotReset | reset |
+| `0x2003` | STM_Shutdown | spegnimento (LED rosso) |
+| `0x2004` | STM_IdleMode | standby (LED giallo), IOS resta attivo |
+| `0x2005` | **STM_Wakeup** | riaccende ciò che l'idle aveva spento, poi hot reset |
+| `0x3001` | STM_GetState | dice se si è in idle |
+| `0x6001` | STM_LEDFlash | lampeggio LED (usato da KD per la posta) |
+| `0x6002` | STM_LEDMode | illuminazione dello slot |
+
+## 3. WC24 title booting
+
+Funzione mai usata da Nintendo, documentata su WiiBrew.
+
+- Funziona **solo con mail WC24 HTTP(S)**, non con e-mail normali (KD ignora `X-Wii-Cmd`/`X-Wii-AppID` nelle e-mail dirette).
+- Richiede il flag **`wakeup` ≠ 0** in `nwc24msg.cfg`.
+- L'allegato `NANDBOOTINFO` viene scritto in NAND **solo in standby**. Se la Wii è accesa, la mail resta e KD ritenta finché non va in idle.
+- Elaborata la boot mail, la mail viene cancellata e KD chiama **subito `STM_Wakeup`**.
+- Il sysmenu avvia il titolo indicato. **Solo titoli in NAND, non dischi.** Se il titolo non esiste, la Wii si spegne.
+- Gate: alla ricezione di una boot mail KD aumenta di 24 h un timestamp in `misc.bin` (offset `0x38`), confrontato con l'ora UTC durante `KD_Download`/`KD_CheckMail`. Il sysmenu lo azzera quando usa il title booting. Comportamento esatto da verificare.
+
+### Header richiesti
+
+```
+X-Wii-Cmd: 00020002
+X-Wii-AppID: 1-AF1BF516-4842
+```
+
+- `X-Wii-Cmd`: deve avere il bit `0x20000` e `(valore & 0xFFFFFF) - 0x20001 <= 1` → valori validi `00020001`, `00020002`.
+- `X-Wii-AppID`: `parametro-titleidLow-groupId`. Il wiki dice che il sysmenu ignora la mail se il primo campo è `1`, ma l'esempio usa proprio `1`: **incoerenza da chiarire con test**.
+
+### NANDBOOTINFO
+
+- Il titolo da avviare è indicato come nel normale title booting del sysmenu: `argv[0]` = title ID in esadecimale ASCII.
+- `NANDBOOTINFO.titletype` deve essere `8`.
+- Il layout binario completo non è ancora raccolto qui (la pagina WiiBrew dedicata risponde 404). Il checksum è simile a quello di `nwc24msg.cfg`.
+
+## 4. `/shared2/wc24/nwc24msg.cfg`
+
+| Offset | Dim. | Campo |
+|---|---|---|
+| `0x000` | 4 | magic `WcCf` (`0x57634366`) |
+| `0x004` | 4 | versione (8 negli IOS di release) |
+| `0x008` | 8 | friend code / NWC24 ID |
+| `0x010` | 4 | contatore generazione ID |
+| `0x014` | 4 | 1 = non registrato, 2 = registrato |
+| `0x018` | 0x40 | dominio e-mail (con `@`) |
+| `0x058` | 0x20 | passwd |
+| `0x078` | 0x24 | mlchkid (solo per check.cgi) |
+| `0x09C` | 0x280 | 5 URL da 0x80 byte (account, check, receive, delete, send) |
+| `0x31C` | 0xDC | riservato |
+| `0x3F8` | 4 | **flag wakeup** (≠0 abilita il title booting) |
+| `0x3FC` | 4 | **checksum** |
+
+**Checksum**: somma di tutte le word da 4 byte dei primi 1020 byte, `& 0xFFFFFFFF`. Endianness non dichiarata: la Wii è big-endian e il tool lo verifica sul file reale prima di scrivere.
+
+Nota: né KD né il sysmenu modificano mai il flag `wakeup`, quindi va impostato a mano.
+
+Fonte: [nwc24msg.cfg](https://wiibrew.org/wiki//shared2/wc24/nwc24msg.cfg)
+
+## 5. Protocollo di polling della posta
+
+### check.cgi (POST)
+
+```
+mlchkid=<ID>&chlng=<CHALLENGE>
+```
+
+Risposta:
+
+```
+cd=100
+msg=Success
+res=<HMAC-SHA1 sul challenge, algoritmo non noto>
+mail.flag=<FLAG>
+interval=5
+```
+
+- `mail.flag != 0` → la Wii prosegue con `receive.cgi`.
+- `interval` è l'intervallo di polling (unità non documentata, probabilmente minuti).
+- **Da capire**: se KD verifica `res`. RiiConnect24 funziona, quindi o non è verificato o è stato capito: guardare il codice di [Mail-Go](https://github.com/RiiConnect24/Mail-Go).
+
+### receive.cgi (POST)
+
+```
+mlid=w<friendcode>&passwd=<PASSWORD>&maxsize=<MAX>
+```
+
+Formato della risposta non documentato su WiiBrew: va preso dal codice di Mail-Go.
+
+### Ioctl KD utili (`/dev/net/kd/request`)
+
+| Ioctl | Nome | Note |
+|---|---|---|
+| `4` / `5` | KD_Get/SetTimeTriggers | minuti dell'ora in cui partono download e controllo posta |
+| `0xA` | NWC24iCheckMailNow | forza il controllo posta |
+| `0xC` | NWC24iReceiveMailNow | forza la ricezione |
+| `0x21` | **KD_SetNextWakeup** | secondi al prossimo `STM_Wakeup` |
+| `0x28` | NWC24iRequestShutdown | flag di shutdown |
+
+`KD_SetNextWakeup` è interessante: un homebrew potrebbe programmare un'accensione a orario prima di mettere la Wii in standby.
+
+## 6. Implementazioni open source da studiare
+
+- [RiiConnect24/Mail-Go](https://github.com/RiiConnect24/Mail-Go): server di posta (Go)
+- [RiiConnect24/Kaitai-Files](https://github.com/RiiConnect24/Kaitai-Files): formati binari, incluso `nwc24msg.ksy`
+- [RiiConnect24/Flowcharts](https://github.com/RiiConnect24/Flowcharts): flussi check/send/receive/delete
+- [RiiConnect24/Mail-Patcher-old](https://github.com/RiiConnect24/Mail-Patcher-old): patcher di `nwc24msg.cfg` (C)
+
+## 7. Domande aperte
+
+1. KD verifica l'HMAC `res` di check.cgi?
+2. Formato esatto della risposta di receive.cgi e di come va allegato `NANDBOOTINFO`.
+3. Layout binario di `NANDBOOTINFO`.
+4. Il primo campo di `X-Wii-AppID`: `1` o altro?
+5. Il gate di 24 h in `misc.bin`: quante accensioni al giorno?
+6. Ogni quanto fa polling KD in pratica (`interval` e time triggers)?
