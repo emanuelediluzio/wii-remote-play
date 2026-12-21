@@ -3,7 +3,3 @@
 *.bin
 __pycache__/
 .DS_Store
-store/wii/build/
-*.elf
-*.dol
-wii_store_cache/

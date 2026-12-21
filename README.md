@@ -82,15 +82,9 @@ wii-wake/
 │   ├── nand_extract.py  # estrae file da un dump NAND di BootMii (sola lettura)
 │   ├── nandbootinfo.py  # crea/legge NANDBOOTINFO (il titolo da avviare)
 │   └── nwc24msg.py      # legge/modifica nwc24msg.cfg e ricalcola il checksum
-├── server/
-│   └── wii_wake_server.py  # server WC24: /arm, /bootmail, check/receive/delete.cgi
-└── store/               # 🧱 scheletro: store sulla Wii per installare i tuoi backup su USB
+└── server/
+    └── wii_wake_server.py  # server WC24: /arm, /bootmail, check/receive/delete.cgi
 ```
-
-### 🛒 wii-store (scheletro)
-Un'app per Wii che sfoglia la libreria dei tuoi backup sul Linux di casa e
-installa i giochi direttamente sulla periferica USB, nel formato di USB Loader GX.
-Dettagli, API e TODO in [store/README.md](store/README.md).
 
 ## 🔧 Uso del tool (sperimentale)
 
