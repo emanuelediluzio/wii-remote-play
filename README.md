@@ -43,8 +43,8 @@ Quindi: **se controlliamo il server di posta della Wii, possiamo accenderla mand
 | 1 | Raccolta della documentazione tecnica ([docs/research.md](docs/research.md)) | ✅ |
 | 2 | Tool per leggere/modificare `nwc24msg.cfg` (flag `wakeup`, URL, checksum) ([tools/nwc24msg.py](tools/nwc24msg.py)) | ✅ |
 | 3 | Estrazione da dump NAND reale e verifica del checksum ([tools/nand_extract.py](tools/nand_extract.py)) | ✅ |
-| 4 | Server WC24 minimale sul Linux di casa (`check.cgi` / `receive.cgi` / `delete.cgi`) | ⏳ |
-| 5 | Costruzione della boot mail + allegato `NANDBOOTINFO` | ⏳ |
+| 4 | Server WC24 minimale sul Linux di casa ([server/](server/)) | 🧪 da testare sulla Wii |
+| 5 | Costruzione della boot mail + allegato `NANDBOOTINFO` ([tools/nandbootinfo.py](tools/nandbootinfo.py)) | 🧪 da testare sulla Wii |
 | 6 | **Test su hardware: la Wii si accende?** | ⏳ |
 | 7 | Accesso remoto da fuori casa via **Tailscale** (il Linux di casa fa da ponte) | ⏳ |
 | 8 | Wii accesa → gestione remota (wiiload, FTP, invio file) | ⏳ |
@@ -80,8 +80,10 @@ wii-wake/
 │   └── research.md      # appunti tecnici dal reverse engineering (WiiBrew, RiiConnect24)
 ├── tools/
 │   ├── nand_extract.py  # estrae file da un dump NAND di BootMii (sola lettura)
+│   ├── nandbootinfo.py  # crea/legge NANDBOOTINFO (il titolo da avviare)
 │   └── nwc24msg.py      # legge/modifica nwc24msg.cfg e ricalcola il checksum
-└── server/              # (in arrivo) server WC24 minimale
+└── server/
+    └── wii_wake_server.py  # server WC24: /arm, /bootmail, check/receive/delete.cgi
 ```
 
 ## 🔧 Uso del tool (sperimentale)

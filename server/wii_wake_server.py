@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Server WC24 minimale per accendere la Wii con una boot mail.
+
+Gira sul Linux di casa (solo libreria standard di Python 3.8+).
+Quando è "armato", alla prossima richiesta della Wii consegna una boot mail
+con allegato NANDBOOTINFO; poi si disarma da solo.
+
+Due strade per far arrivare la mail alla Wii (vedi docs/research.md):
+
+  A) Entry di download WC24 di tipo "msgboard" (come wc24app di yellows8):
+     la Wii scarica   GET /bootmail   ogni N minuti, anche in standby.
+  B) Server di posta (nwc24msg.cfg puntato qui, come RiiConnect24):
+     POST /cgi-bin/check.cgi, /cgi-bin/receive.cgi, /cgi-bin/delete.cgi
+
+Controllo (solo dalla rete di casa o dalla tailnet):
+  POST /arm      arma l'accensione
+  POST /disarm   annulla
+  GET  /status   stato attuale
+
+Avvio:
+  python3 wii_wake_server.py --friend-code 1234567812345678 --port 8080
+
+SPERIMENTALE: il formato della mail è ricostruito dalla documentazione
+(WiiBrew, Mail-Go di RiiConnect24, libwc24 di yellows8), non ancora
+verificato su una Wii reale.
+"""
+import argparse
+import base64
+import hashlib
+import hmac
+import json
+import os
+import sys
+import threading
+import time
+from email.utils import formatdate
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from nandbootinfo import build as build_nandbootinfo  # noqa: E402
+
+# Chiave HMAC della risposta di check.cgi (da RiiConnect24/Mail-Go, check.go).
+MAIL_CHECK_KEY = bytes.fromhex("ce4cf29a3d6be1c2619172b5cb298c8972d450ad")
+HOMEBREW_CHANNEL = 0x000100014C554C5A  # LULZ
+CRLF = "\r\n"
+
+
+class State:
+    def __init__(self, path: str):
+        self.path = path
+        self.lock = threading.Lock()
+        self.data = {"armed": False, "armed_at": None, "delivered_at": None}
+        if os.path.exists(path):
+            with open(path) as f:
+                self.data.update(json.load(f))
+
+    def save(self) -> None:
+        with open(self.path, "w") as f:
+            json.dump(self.data, f, indent=2)
+
+    def set_armed(self, armed: bool) -> None:
+        with self.lock:
+            self.data["armed"] = armed
+            self.data["armed_at"] = time.time() if armed else None
+            self.save()
+
+    def take(self) -> bool:
+        """True se era armato; lo disarma (consegna una sola volta)."""
+        with self.lock:
+            if not self.data["armed"]:
+                return False
+            self.data["armed"] = False
+            self.data["delivered_at"] = time.time()
+            self.save()
+            return True
+
+
+def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
+    """Mail con gli header del title booting e allegato NANDBOOTINFO.
+
+    Header da WiiBrew; struttura MIME come FormulateMail di Mail-Go.
+    Tipo e nome dell'allegato sono un'ipotesi: nessuna fonte li documenta.
+    """
+    nbi = base64.b64encode(build_nandbootinfo(title_id)).decode()
+    nbi = CRLF.join(nbi[i:i + 76] for i in range(0, len(nbi), 76))
+    boundary = "wiiwake" + str(int(time.time()))
+    return CRLF.join([
+        "From: wii-wake@local",
+        f"To: {mlid}@wii.com",
+        "Subject: wake",
+        "Date: " + formatdate(usegmt=True),
+        "MIME-Version: 1.0",
+        f"X-Wii-AppID: {appid}",
+        f"X-Wii-Cmd: {cmd}",
+        f'Content-Type: MULTIPART/mixed; BOUNDARY="{boundary}"',
+        "",
+        f"--{boundary}",
+        "Content-Type: TEXT/plain; CHARSET=utf-8",
+        "",
+        "wii-wake",
+        "",
+        f"--{boundary}",
+        "Content-Type: APPLICATION/octet-stream; name=NANDBOOTINFO",
+        "Content-Transfer-Encoding: BASE64",
+        "Content-Disposition: attachment; filename=NANDBOOTINFO",
+        "",
+        nbi,
+        "",
+        f"--{boundary}--",
+        "",
+    ])
+
+
+def make_handler(state: State, cfg: argparse.Namespace):
+    mlid = "w%016d" % cfg.friend_code
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "wii-wake/0.1"
+
+        def log_message(self, fmt, *args):
+            sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+
+        def send_text(self, body: str, status=200, ctype="text/plain;charset=utf-8",
+                      headers=None) -> None:
+            raw = body.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(raw)))
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def form(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(n).decode("latin-1") if n else ""
+            return {k: v[0] for k, v in parse_qs(body).items()}
+
+        def mail(self) -> str:
+            return boot_mail(mlid, cfg.title_id, cfg.cmd, cfg.appid)
+
+        # --- strada A: entry di download WC24 ---------------------------
+        def do_GET(self):
+            if self.path.split("?")[0] == "/bootmail":
+                if state.take():
+                    self.log_message("boot mail consegnata via /bootmail")
+                    self.send_text(self.mail(), ctype="text/plain",
+                                   headers={"Last-Modified": formatdate(usegmt=True)})
+                else:
+                    self.send_response(304)
+                    self.end_headers()
+            elif self.path == "/status":
+                self.send_text(json.dumps(state.data, indent=2), ctype="application/json")
+            else:
+                self.send_text("not found\n", 404)
+
+        def do_POST(self):
+            path = self.path.split("?")[0]
+            if path == "/arm":
+                state.set_armed(True)
+                self.send_text("armato: la Wii si accenderà al prossimo controllo\n")
+            elif path == "/disarm":
+                state.set_armed(False)
+                self.send_text("disarmato\n")
+            elif path == "/cgi-bin/check.cgi":
+                self.check(self.form())
+            elif path == "/cgi-bin/receive.cgi":
+                self.receive(self.form())
+            elif path == "/cgi-bin/delete.cgi":
+                f = self.form()
+                self.send_text(f"cd=100\nmsg=Success.\ndeletenum={f.get('delnum', '0')}")
+            else:
+                self.send_text("not found\n", 404)
+
+        # --- strada B: server di posta -----------------------------------
+        def check(self, f: dict) -> None:
+            interval = str(cfg.interval)
+            flag = ("1" * 33) if state.data["armed"] else ("0" * 33)
+            msg = "\n".join([f.get("chlng", ""), mlid, flag, interval]).encode()
+            res = hmac.new(MAIL_CHECK_KEY, msg, hashlib.sha1).hexdigest()
+            self.send_text(
+                f"cd=100\nmsg=Success.\nres={res}\nmail.flag={flag}\ninterval={interval}",
+                headers={"X-Wii-Mail-Download-Span": interval,
+                         "X-Wii-Mail-Check-Span": interval})
+
+        def receive(self, f: dict) -> None:
+            boundary = "%s/%d" % (time.strftime("%Y%m%d%H%M"), os.getpid())
+            mails = []
+            if state.take():
+                self.log_message("boot mail consegnata via receive.cgi")
+                mails.append(self.mail())
+            parts = "".join(f"\r\n--{boundary}\r\nContent-Type: text/plain\r\n\r\n{m}"
+                            for m in mails)
+            size = sum(len(m) for m in mails)
+            body = (f"--{boundary}\r\nContent-Type: text/plain\r\n\r\n"
+                    "This part is ignored.\r\n\r\n\r\n\n"
+                    f"cd=100\nmsg=Success.\nmailnum={len(mails)}\nmailsize={size}\n"
+                    f"allnum={len(mails)}\n{parts}\r\n--{boundary}--\r\n")
+            self.send_text(body, ctype=f"multipart/mixed; boundary={boundary}")
+
+    return Handler
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Server WC24 per accendere la Wii")
+    p.add_argument("--friend-code", type=int, required=True,
+                   help="friend code della Wii (16 cifre, da nwc24msg.cfg)")
+    p.add_argument("--title-id", type=lambda s: int(s, 16), default=HOMEBREW_CHANNEL,
+                   help="titolo da avviare (default: Homebrew Channel)")
+    p.add_argument("--cmd", default="00020002", help="valore di X-Wii-Cmd")
+    p.add_argument("--appid", default="1-AF1BF516-4842",
+                   help="valore di X-Wii-AppID (default: l'esempio di WiiBrew)")
+    p.add_argument("--interval", type=int, default=1,
+                   help="intervallo di polling suggerito alla Wii (minuti)")
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--state", default="wii_wake_state.json")
+    cfg = p.parse_args()
+    state = State(cfg.state)
+    srv = ThreadingHTTPServer((cfg.host, cfg.port), make_handler(state, cfg))
+    print(f"wii-wake in ascolto su {cfg.host}:{cfg.port} (armato: {state.data['armed']})")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

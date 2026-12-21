@@ -134,7 +134,14 @@ Fatte con `tools/nand_extract.py` su un dump BootMii (`nand.bin` con ECC + `keys
 - Su quella console gli URL di posta erano ancora quelli originali Nintendo, quindi la Wii Mail non era stata patchata. Nota: `check.cgi` è in **HTTP semplice**, mentre `receive.cgi` è HTTPS.
 - L'**Homebrew Channel** è installato in NAND come `00010001-4C554C5A` (`LULZ`): è il candidato naturale come titolo da avviare.
 
-## 8. Domande aperte
+## 8. Dal codice di RiiConnect24 e yellows8
+
+- **Mail-Go (RiiConnect24)**: il patcher di `nwc24msg.cfg` imposta già `TitleBooting = 1` e usa URL in **HTTP semplice**. La risposta di `check.cgi` contiene `res = HMAC-SHA1(chiave fissa, chlng + "\n" + mlid + "\n" + mail.flag + "\n" + interval)`, con la chiave pubblica nel loro codice. `mail.flag` vale 33 zeri se non c'è posta, altrimenti un valore diverso. `receive.cgi` restituisce un multipart con `cd`, `msg`, `mailnum`, `mailsize`, `allnum` e poi le mail.
+- **NANDBOOTINFO**: layout e packing degli argomenti presi da `libogc/wiilaunch.c`. Checksum = somma delle word big-endian dopo la prima, verificato su un file reale.
+- **libwc24/wc24app (yellows8)**: la boot mail veniva consegnata come **entry di download WC24 di tipo msgboard** (`WC24_TYPE_MSGBOARD`, flag `RSA_VERIFY_DISABLE`, frequenza fino a 1 minuto), cioè un URL che KD scarica da solo, anche in standby. wc24app ha anche le opzioni per attivare il flag `wakeup` e azzerare il timestamp in `misc.bin`. **wc24boottitle** (`00010008-WCBT`) è un titolo nascosto pensato apposta per essere avviato dal title booting.
+- Gli script server originali di yellows8 (`wc24testboot.php` e simili) non sono più online né archiviati: il formato esatto della mail resta da ricostruire.
+
+## 9. Domande aperte
 
 1. KD verifica l'HMAC `res` di check.cgi?
 2. Formato esatto della risposta di receive.cgi e di come va allegato `NANDBOOTINFO`.
