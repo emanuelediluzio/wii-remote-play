@@ -13,7 +13,7 @@ continue where you left off.
 | Wake server (`server/wii_wake_server.py`) | home computer | ✅ written · HMAC verified in Dolphin · 🧪 wake on hardware |
 | Sync server + status page (`sync/`) | home computer | ✅ tested |
 | Launcher with loading-screen window (`launcher/`) | the computer you play on | ✅ tested with a fake Dolphin · 🧪 real games |
-| Wii sync homebrew (`wii-sync/`) | the Wii | ✅ sync logic tested on the host · 🧪 NAND access on hardware |
+| Wii sync homebrew (`wii-sync/`) | the Wii | ✅ full round trip in Dolphin · 🧪 NAND permissions on hardware |
 
 ```
  Launcher ──(1) /wake──► Sync server ──/arm──► Wake server ◄── check.cgi ── Wii (standby)
@@ -80,6 +80,20 @@ shows **Play on my Wii**:
 python3 /path/to/wii-remote-play/launcher/remote_play.py \
   --server http://127.0.0.1:8091 --dolphin-user /path/to/dolphin-user --library /path/to/library
 ```
+
+## Tested in Dolphin 2609b (December 2026)
+
+`wii-sync/boot.dol` from CI, on a copy of a real NAND (`-e boot.dol`, SD card
+folder sync for the config and backups), against the real sync and wake servers:
+
+- first run: 14 save sets read from the NAND and uploaded, no errors;
+- after changing two saves on the "computer" side: both received and written
+  to the NAND (one overwritten in place, one rebuilt through `/tmp`), old
+  folders backed up to the SD card first;
+- after a remote wake request the app powers off to standby (Dolphin quits).
+
+Not covered by Dolphin: the AHBPROT permission patch (not applied there), real
+permission checks, waking from standby, GameCube cards on a real drive.
 
 ## Not in scope
 

@@ -1,11 +1,13 @@
 """Tests for everything that runs without a Wii.  python3 -m unittest discover tests"""
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -112,6 +114,25 @@ class SyncTests(Base):
         self.assertFalse(self.srv.post("/api/v1/devices/dolphin/done", {})["standby"])
         self.assertTrue(self.srv.post("/api/v1/devices/wii/done", {})["standby"])
         self.assertFalse(self.srv.post("/api/v1/devices/wii/done", {})["standby"])
+
+    def test_wake_arms_the_real_wake_server(self):
+        port = 18000 + os.getpid() % 1000
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "server" / "wii_wake_server.py"), "--friend-code", "0" * 16,
+             "--host", "127.0.0.1", "--port", str(port), "--state", str(self.tmp / "wake.json")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.terminate)
+        for _ in range(50):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/status")
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.httpd.RequestHandlerClass.wake_url = f"http://127.0.0.1:{port}"
+        self.assertTrue(self.srv.post("/api/v1/wake", {})["ok"])
+        self.assertIn('"armed": true', urllib.request.urlopen(f"http://127.0.0.1:{port}/status").read().decode())
+        self.assertTrue(self.srv.post("/api/v1/devices/wii/done", {})["standby"])
 
     def test_cross_site_post_refused(self):
         req = urllib.request.Request(self.url + "/api/v1/wake", data=b"{}",

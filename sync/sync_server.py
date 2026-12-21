@@ -174,11 +174,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(501, {"error": "no --wake-url configured"})
         try:
             req = urllib.request.Request(self.wake_url.rstrip("/") + "/arm", method="POST")
-            with urllib.request.urlopen(req, timeout=5) as r:
-                self.store.wake_requested()
-                return self._json(200, {"ok": True, "wake": json.loads(r.read() or b"{}")})
-        except (OSError, ValueError) as e:
+            with urllib.request.urlopen(req, timeout=5):
+                pass                    # any 2xx means armed
+        except OSError as e:
             return self._json(502, {"error": f"wake server: {e}"})
+        self.store.wake_requested()
+        return self._json(200, {"ok": True})
 
 
 def main() -> None:

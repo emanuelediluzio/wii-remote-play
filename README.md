@@ -68,7 +68,7 @@ So: **if we control the Wii's mail server, we can wake it up by sending it an em
 | 7 | `check.cgi` + HMAC accepted by Dolphin's WiiConnect24 emulation ([research §10](docs/research.md)) | ✅ |
 | 8 | Save sync server with versions and conflicts ([sync/](sync/)) | ✅ |
 | 9 | "Play on my Wii" launcher for Dolphin ([launcher/](launcher/)) | ✅ window with loading screen |
-| 10 | Wii sync homebrew ([wii-sync/](wii-sync/)) | 🧪 needs Wii testing |
+| 10 | Wii sync homebrew ([wii-sync/](wii-sync/)) | ✅ in Dolphin · 🧪 needs Wii testing |
 | 11 | Remote access outside the LAN via **Tailscale** (home Linux as subnet router) | ⏳ |
 | 12 | Loading-screen window, Sunshine/Moonlight entry, iPhone client | 💭 |
 
