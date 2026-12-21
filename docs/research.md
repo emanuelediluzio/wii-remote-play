@@ -143,9 +143,33 @@ Fatte con `tools/nand_extract.py` su un dump BootMii (`nand.bin` con ECC + `keys
 
 ## 9. Domande aperte
 
-1. KD verifica l'HMAC `res` di check.cgi?
+1. ~~KD verifica l'HMAC `res` di check.cgi?~~ Sì: vedi sezione 10.
 2. Formato esatto della risposta di receive.cgi e di come va allegato `NANDBOOTINFO`.
-3. Layout binario di `NANDBOOTINFO`.
+3. ~~Layout binario di `NANDBOOTINFO`.~~ Risolto (libogc `wiilaunch.c`, sezione 8).
 4. Il primo campo di `X-Wii-AppID`: `1` o altro?
 5. Il gate di 24 h in `misc.bin`: quante accensioni al giorno?
 6. Ogni quanto fa polling KD in pratica (`interval` e time triggers)?
+
+## 10. Test in Dolphin 2609b (dicembre 2026)
+
+Setup: NAND del backup estratta in una cartella utente separata (`Dolphin -u <dir>`),
+`keys.bin` copiato in `Wii/keys.bin`, `nwc24msg.cfg` e `.cbk` modificati con
+`tools/nwc24msg.py` (wakeup = 1, check/receive/delete → `http://127.0.0.1:8080`),
+server avviato e armato, Wii Menu avviato con `-n 0000000100000002`.
+
+Risultati:
+- Il Wii Menu apre `/dev/net/kd` e lo scheduler di Dolphin chiama `check.cgi`
+  **una volta al minuto** (`m_mail_span` = 1 di default).
+- La risposta del nostro server **passa la verifica HMAC**. Il codice di Dolphin
+  (`NetKDRequest.cpp`, `KDCheckMail`) dice che la Wii vera fa lo stesso controllo:
+  `HMAC-SHA1(chiave, "<chlng>\nw<id:016>\n<mail.flag>\n<interval>")`, esadecimale
+  minuscolo, confronto con `strncmp`. Il formato coincide con il nostro.
+- `mail.flag` viene confrontato con i primi 22 caratteri del flag salvato nella
+  send list: "c'è posta" = flag diverso da quello salvato.
+
+Limiti di Dolphin (non testabili qui):
+- `IOCTL_NWC24_SAVE_MAIL_NOW` non è implementato: Dolphin non chiama mai
+  `receive.cgi`, quindi la boot mail non viene ricevuta.
+- `STM_IDLE` chiude l'emulazione e `STM_WAKEUP` non fa nulla: niente standby.
+- Ricezione della mail, standby e accensione si provano solo sulla console.
+
