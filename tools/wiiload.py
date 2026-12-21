@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Send a .dol to the Homebrew Channel over the network (wiiload, TCP 4299).
+
+    python3 tools/wiiload.py <wii ip> boot.dol [arguments for the program...]
+
+The Homebrew Channel must be open on the Wii. Nothing is stored on the console.
+"""
+import socket
+import struct
+import sys
+from pathlib import Path
+
+
+def payload(name: str, data: bytes, args: list) -> bytes:
+    """HAXX, protocol 0.5, args length, data length, 0 = not compressed."""
+    argv = b"".join(a.encode() + b"\0" for a in [name, *args])
+    return b"HAXX" + struct.pack(">BBHII", 0, 5, len(argv), len(data), 0) + data + argv
+
+
+def main() -> None:
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    ip, dol = sys.argv[1], Path(sys.argv[2])
+    with socket.create_connection((ip, 4299), timeout=15) as s:
+        s.sendall(payload(dol.name, dol.read_bytes(), sys.argv[3:]))
+    print(f"sent {dol.name} to {ip}")
+
+
+if __name__ == "__main__":
+    main()

@@ -84,8 +84,16 @@ int main(int argc, char **argv)
     WPAD_Init();
     fatInitDefault();
 
+    /* A server address given as argument (tools/wiiload.py) needs no config
+     * file, so the app can be tried without touching the SD card. */
     static char server[128];
-    const char *root = read_config(server, sizeof(server));
+    const char *root = NULL;
+    for (int i = 1; i < argc; i++)
+        if (!strncmp(argv[i], "http://", 7)) {
+            snprintf(server, sizeof(server), "%s", argv[i]);
+            root = "sd:/";      /* log and backups, if a card is there */
+        }
+    if (!root) root = read_config(server, sizeof(server));
     if (!root) {
         status("Missing " APP_DIR "/config.ini on SD or USB.");
         cancelled(30);
