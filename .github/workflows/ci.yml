@@ -1,0 +1,23 @@
+name: CI
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover tests
+  wii-sync:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitppc:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          make -C wii-sync
+          mkdir -p package/apps/wii-remote-play
+          cp wii-sync/boot.dol wii-sync/meta.xml wii-sync/config.example.ini package/apps/wii-remote-play/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wii-sync
+          path: package/

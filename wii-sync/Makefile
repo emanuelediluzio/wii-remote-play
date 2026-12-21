@@ -13,7 +13,6 @@ include $(DEVKITPPC)/wii_rules
 TARGET   := boot
 BUILD    := build
 SOURCES  := source
-DATA     := data
 INCLUDES := source
 
 CFLAGS   = -g -O2 -Wall $(MACHDEP) $(INCLUDE)
@@ -28,11 +27,10 @@ LIBDIRS  := $(PORTLIBS)
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 
 export OUTPUT   := $(CURDIR)/$(TARGET)
-export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) $(foreach dir,$(DATA),$(CURDIR)/$(dir))
+export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) 
 export DEPSDIR  := $(CURDIR)/$(BUILD)
 
 CFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-BINFILES := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 
 export LD       := $(CC)
 export OFILES_BIN     := $(addsuffix .o,$(BINFILES))

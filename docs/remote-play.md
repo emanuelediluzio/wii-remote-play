@@ -11,10 +11,9 @@ continue where you left off.
 | Piece | Where | Status |
 |---|---|---|
 | Wake server (`server/wii_wake_server.py`) | home computer | ✅ written · HMAC verified in Dolphin · 🧪 wake on hardware |
-| Sync server (`sync/sync_server.py`, `sync/store.py`) | home computer | ✅ works (tested with the saves of a real NAND backup) |
-| Sync client (`sync/client.py`) | used by the launcher, and to fake the Wii in tests | ✅ works |
-| Launcher (`launcher/remote_play.py`) | the computer you play on | ✅ flow works with a fake Dolphin · ⏳ real window |
-| Wii sync homebrew (`wii-sync/`) | the Wii | 🧱 skeleton |
+| Sync server + status page (`sync/`) | home computer | ✅ tested |
+| Launcher with loading-screen window (`launcher/`) | the computer you play on | ✅ tested with a fake Dolphin · 🧪 real games |
+| Wii sync homebrew (`wii-sync/`) | the Wii | ✅ sync logic tested on the host · 🧪 NAND access on hardware |
 
 ```
  Launcher ──(1) /wake──► Sync server ──/arm──► Wake server ◄── check.cgi ── Wii (standby)
@@ -43,20 +42,44 @@ Each device keeps a *base*, the last version it was in sync with:
 | unchanged | changed | **download** (old folder backed up first) |
 | changed | changed | **conflict**: both copies kept, the user picks one (`/resolve`) |
 
-GameCube (Nintendont) saves live on the USB drive as `saves/ID4.raw`
-memory cards; Dolphin can use raw cards directly. TODO.
+GameCube (Nintendont) saves are raw memory cards, `saves/<ID4>.raw` on the USB
+or SD drive. They sync as `gc/<ID4 hex>`; the launcher gives Dolphin the same
+card in slot A.
+
+Deleting a save is not synced: it comes back at the next round. If the two
+sides differ, open the status page (`http://<home>:8091/`) and pick one.
+
+## Writing to the Wii
+
+- Before writing, the old folder is copied to
+  `apps/wii-remote-play/backups/` on the drive. No copy, no write.
+- A file whose size did not change is overwritten in place (it keeps its owner
+  and permissions). Other files are prepared in `/tmp` first.
+- Titles that are not on the Wii are skipped.
+- Reading and writing other games' saves needs a permission patch of the
+  running IOS (`perms.c`, needs AHBPROT). **Not tried on a real Wii yet.**
 
 ## Wake ↔ sync
 
-- The wake mail's `NANDBOOTINFO` must boot **wii-sync**, installed as a
-  forwarder channel (e.g. title `00010001-57525053`, "WRPS"): KD only boots
-  NAND titles. Run the wake server with `--title-id` set to it.
-- After a sync started by a wake, wii-sync calls `STM_ShutdownToIdle()` so the
-  Wii goes back to the yellow LED and keeps polling.
-- Expect 1–3 minutes for "Waking your Wii…": KD polls at most once a minute
-  (confirmed in Dolphin) and the console has to boot. If the Wii is already
-  on with wii-sync open, it is immediate (TODO: wii-sync could stay open and
-  poll the sync server instead of exiting).
+- The wake mail's `NANDBOOTINFO` can only boot a NAND title, so wii-sync needs
+  a **forwarder channel** that loads `apps/wii-remote-play/boot.dol`. Build it
+  with ModMii's forwarder builder or CustomizeMii (AHBPROT enabled), install it
+  with a NAND backup at hand, and pass its ID to the wake server with
+  `--title-id`. This repo does not ship a WAD.
+- The server remembers that a wake was requested; when wii-sync finishes, it is
+  told to go back to standby (yellow LED). A manual start stays on.
+- Expect 1–3 minutes for "Waking your Wii...": KD polls at most once a minute
+  (seen in Dolphin) and the console has to boot.
+
+## From the sofa or the phone (Sunshine / Moonlight)
+
+Add an application in Sunshine whose command is the launcher; Moonlight then
+shows **Play on my Wii**:
+
+```
+python3 /path/to/wii-remote-play/launcher/remote_play.py \
+  --server http://127.0.0.1:8091 --dolphin-user /path/to/dolphin-user --library /path/to/library
+```
 
 ## Not in scope
 
@@ -67,17 +90,14 @@ memory cards; Dolphin can use raw cards directly. TODO.
 
 ## TODO
 
-**First real run**
-- [ ] wii-sync: NAND access for other titles' saves (AHBPROT patch or cIOS)
-- [ ] wii-sync: `nand_scan`, `nand_read`, backup to SD, `nand_write_title`
-- [ ] wii-sync: HTTP + JSON (reuse wii-store's `http.c` / `ws_json.c`), `sync_run`
-- [ ] forwarder channel for wii-sync and `--title-id` on the wake server
-- [ ] hardware test: wake → sync up → Dolphin → sync down → standby
+**Needs the real Wii**
+- [ ] fresh NAND backup (BootMii)
+- [ ] does the boot mail wake it from standby?
+- [ ] does the permission patch let wii-sync read and write saves?
+- [ ] forwarder channel, then the full round: wake → sync → play → sync → standby
 
-**Then**
-- [ ] launcher window: full-screen loading screen, game picker with covers
-- [ ] status page on the sync server: devices, last sync, conflicts with a "keep this one" button
-- [ ] GameCube saves (Nintendont raw cards ↔ Dolphin)
-- [ ] Sunshine app entry that runs the launcher, so Moonlight shows "Play on my Wii"
-- [ ] iPhone (DolphiniOS): same sync protocol, different client
+**Later**
+- [ ] `.rvz`/`.gcz` in the launcher library
+- [ ] new sub-folders inside a save (skipped today)
+- [ ] iPhone (DolphiniOS): same protocol, different client
 - [ ] authentication before anything leaves the LAN/tailnet

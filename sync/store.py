@@ -22,7 +22,8 @@ import threading
 import time
 from pathlib import Path
 
-TITLE_RE = re.compile(r"^000100(00|01|04)/[0-9a-f]{8}$")
+# NAND titles, plus "gc/<ID4 as hex>": a Nintendont/Dolphin raw memory card.
+TITLE_RE = re.compile(r"^(000100(00|01|04)|gc)/[0-9a-f]{8}$")
 DEVICE_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 # Paths inside a save folder: no "..", no absolute paths, NAND-safe names.
@@ -61,10 +62,30 @@ class Store:
 
     def touch_device(self, device: str, games: list | None = None) -> None:
         with self.lock:
-            self.state["devices"][device] = {"last_seen": time.time()}
+            self.state["devices"].setdefault(device, {})["last_seen"] = time.time()
             if games is not None:
                 self.state["games"][device] = games
             self._save()
+
+    # ------------------------------------------------------------- wake --
+    WAKE_WINDOW = 15 * 60
+
+    def wake_requested(self) -> None:
+        with self.lock:
+            self.state["wake"] = time.time()
+            self._save()
+
+    def device_done(self, device: str) -> bool:
+        """A sync round finished. True if the Wii should go back to standby
+        (it was woken remotely)."""
+        with self.lock:
+            now = time.time()
+            self.state["devices"].setdefault(device, {})["last_done"] = now
+            standby = device == "wii" and now - self.state.get("wake", 0) < self.WAKE_WINDOW
+            if standby:
+                self.state["wake"] = 0
+            self._save()
+            return standby
 
     # ------------------------------------------------------------ blobs --
     def has_blob(self, sha: str) -> bool:
@@ -144,8 +165,12 @@ class Store:
                 return {"ok": False, "missing": missing}
             t = self._title(tid)
             base_n = t["bases"].get(device, 0)
-            if t["head"] != base_n and not force:
+            if t["head"] != base_n and not force and files != self.version(tid, t["head"])["files"]:
                 # Someone else changed it meanwhile: keep this copy aside.
+                for c in t["conflicts"]:
+                    if c["device"] == device and self.version(tid, c["version"])["files"] == files:
+                        return {"ok": False, "conflict": c["version"]}
+                t["conflicts"] = [c for c in t["conflicts"] if c["device"] != device]
                 n = self._write_version(tid, device, files, make_head=False)
                 t["conflicts"].append({"version": n, "device": device, "created": time.time()})
                 self._save()
@@ -156,16 +181,26 @@ class Store:
             return {"ok": True, "version": n}
 
     def resolve(self, tid: str, n: int) -> bool:
-        """The user picked version n (e.g. a conflicting copy) as the new head."""
+        """The user picked version n (the head or a conflicting copy).
+
+        Each device with a pending copy gets that copy as its base: its
+        content is now "known", so the next plan says download (or none if
+        its copy is the one picked) instead of conflict again.
+        """
         with self.lock:
             t = self._title(tid)
             rec = self.version(tid, n)
             if rec is None or n == 0:
                 return False
-            new = self._write_version(tid, f"resolve:{rec['source']}", rec["files"])
-            t["conflicts"] = [c for c in t["conflicts"] if c["version"] != n]
-            if rec["source"] in t["bases"]:
-                t["bases"][rec["source"]] = new
+            pending = t["conflicts"]
+            for c in pending:
+                t["bases"][c["device"]] = c["version"]
+            if n != t["head"]:
+                new = self._write_version(tid, f"resolve:{rec['source']}", rec["files"])
+                for c in pending:
+                    if c["version"] == n:
+                        t["bases"][c["device"]] = new
+            t["conflicts"] = []
             self._save()
             return True
 

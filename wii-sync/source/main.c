@@ -1,28 +1,42 @@
 /*
  * wii-remote-play sync homebrew.
  *
- * Started by the wake mail (NANDBOOTINFO points at its forwarder channel)
- * or by hand from the Homebrew Channel. It uploads the saves that changed
- * on the Wii, writes back the progress made in Dolphin, then either goes
- * back to standby (remote wake) or returns to the menu.
+ * Runs when the Wii is woken remotely (or by hand from the Homebrew Channel):
+ * uploads the saves that changed, writes back the progress made in Dolphin,
+ * then goes back to standby if the server says this was a remote wake.
+ * The TV may be off, so it never waits for input forever.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <gccore.h>
 #include <network.h>
 #include <fat.h>
+#include <ogc/isfs.h>
 #include <wiiuse/wpad.h>
-#include "nand.h"
+#include "perms.h"
+#include "saves.h"
 #include "sync.h"
 
-static void *xfb;
+void nand_set_backup_dir(const char *dir);
+
+#define APP_DIR "apps/wii-remote-play"
+
+static FILE *logfile;
+
+static void status(const char *msg)
+{
+    printf("  %s\n", msg);
+    SYS_Report("wrp: %s\n", msg);
+    if (logfile) { fprintf(logfile, "%s\n", msg); fflush(logfile); }
+}
 
 static void video_init(void)
 {
     VIDEO_Init();
     GXRModeObj *rmode = VIDEO_GetPreferredMode(NULL);
-    xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
+    void *xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
     console_init(xfb, 20, 20, rmode->fbWidth, rmode->xfbHeight,
                  rmode->fbWidth * VI_DISPLAY_PIX_SZ);
     VIDEO_Configure(rmode);
@@ -30,30 +44,37 @@ static void video_init(void)
     VIDEO_SetBlack(false);
     VIDEO_Flush();
     VIDEO_WaitVSync();
-    /* TODO: nicer screen ("Remote Play is syncing your saves..."). The TV may
-     * be off during a remote wake, so nothing here may wait for input. */
+    VIDEO_WaitVSync();
+    printf("\x1b[3;0H  Wii Remote Play - syncing your saves\n\n");
 }
 
-static void status(const char *msg)
+/* reads "server = ..." from the first drive that has a config; returns its root */
+static const char *read_config(char *server, int len)
 {
-    printf("%s\n", msg);
+    static const char *roots[] = {"sd:/", "usb:/"};
+    for (int i = 0; i < 2; i++) {
+        char path[96], line[256];
+        snprintf(path, sizeof(path), "%s" APP_DIR "/config.ini", roots[i]);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        while (fgets(line, sizeof(line), f))
+            if (sscanf(line, " server = %127s", server) == 1) break;
+        fclose(f);
+        server[len - 1] = '\0';
+        if (*server) return roots[i];
+    }
+    return NULL;
 }
 
-static int read_config(char *server, int len, int *standby)
+/* true if B was pressed within `seconds` */
+static int cancelled(int seconds)
 {
-    /* TODO: parse sd:/apps/wii-remote-play/config.ini (see config.example.ini);
-     * wii-store's config.c can be reused. */
-    (void)server; (void)len;
-    *standby = 1;
-    return -1;
-}
-
-/* TODO: tell a remote wake from a manual start. Ideas: the forwarder passes
- * an argument, or check how the console was powered on (STM / the
- * NANDBOOTINFO written by KD). */
-static int started_by_wake(int argc, char **argv)
-{
-    return argc > 1 && strcmp(argv[1], "--wake") == 0;
+    for (int i = 0; i < seconds * 60; i++) {
+        WPAD_ScanPads();
+        if (WPAD_ButtonsDown(0) & (WPAD_BUTTON_B | WPAD_BUTTON_HOME)) return 1;
+        VIDEO_WaitVSync();
+    }
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -62,32 +83,55 @@ int main(int argc, char **argv)
     WPAD_Init();
     fatInitDefault();
 
-    char server[128] = "";
-    int standby = 1;
-    if (read_config(server, sizeof server, &standby) != 0) {
-        status("Missing sd:/apps/wii-remote-play/config.ini");
-        goto out;
+    static char server[128];
+    const char *root = read_config(server, sizeof(server));
+    if (!root) {
+        status("Missing " APP_DIR "/config.ini on SD or USB.");
+        cancelled(30);
+        return 1;
     }
+
+    char path[128], card_backups[128];
+    snprintf(path, sizeof(path), "%s" APP_DIR "/last.log", root);
+    logfile = fopen(path, "w");
+    snprintf(path, sizeof(path), "%s" APP_DIR "/backups", root);
+    mkdir(path, 0777);
+    nand_set_backup_dir(path);
+    snprintf(card_backups, sizeof(card_backups), "%s" APP_DIR "/backups/cards", root);
+    static const char *drives[] = {"usb:/", "sd:/"};
+    cards_set_roots(drives, 2, card_backups);
 
     status("Connecting...");
-    int tries = 0;
-    while (net_init() < 0 && ++tries < 5) ;
-    if (tries == 5) { status("No network."); goto out; }
-
-    if (nand_init() != 0) { status("Cannot open the NAND."); goto out; }
-
-    wrp_sync_result_t res;
-    int rc = sync_run(server, &res, status);
-    printf("Done: %d up, %d down, %d conflicts, %d errors (rc %d)\n",
-           res.uploaded, res.downloaded, res.conflicts, res.errors, rc);
-    nand_shutdown();
-
-out:
-    if (started_by_wake(argc, argv) && standby) {
-        /* Back to the yellow LED: WiiConnect24 keeps polling, so the next
-         * "send progress home" wake can reach it. */
-        STM_ShutdownToIdle();
+    int net = -1;
+    for (int i = 0; i < 20 && net < 0; i++) {
+        net = net_init();
+        if (net < 0) usleep(500000);
     }
-    /* Manual start: return to the Homebrew Channel / loader. */
+
+    wrp_sync_result_t res = {0};
+    if (net < 0) {
+        status("No network.");
+    } else {
+        status(perms_unlock_nand() ? "NAND access: unlocked" : "NAND access: default");
+        if (ISFS_Initialize() < 0) {
+            status("Cannot open the NAND.");
+        } else {
+            int rc = sync_run(server, &res, status);
+            char line[128];
+            snprintf(line, sizeof(line), "Done: %d sent, %d received, %d conflicts, %d skipped, %d errors%s",
+                     res.uploaded, res.downloaded, res.conflicts, res.skipped, res.errors,
+                     rc ? " (failed)" : "");
+            status(line);
+            ISFS_Deinitialize();
+        }
+    }
+
+    int standby = res.standby;
+    status(standby ? "Back to standby in 10 s (B to stay on)" : "Closing in 15 s");
+    if (cancelled(standby ? 10 : 15)) standby = 0;
+    if (logfile) fclose(logfile);
+    fatUnmount("sd:");
+    fatUnmount("usb:");
+    if (standby) SYS_ResetSystem(SYS_POWEROFF_IDLE, 0, 0);
     return 0;
 }

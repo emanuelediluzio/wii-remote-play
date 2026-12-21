@@ -11,6 +11,8 @@ API (JSON, v1)
                                         "games": [...]}         -> actions per title
   POST /api/v1/devices/<dev>/commit    {"title": tid, "files": {...}, "force": false}
   POST /api/v1/devices/<dev>/ack       {"title": tid, "version": n}
+  POST /api/v1/devices/<dev>/done      {}                       -> {"standby": bool}
+  GET  /                               status page, conflict resolution
   GET  /api/v1/titles/<hi>/<lo>/versions/<n>                    -> manifest
   POST /api/v1/titles/<hi>/<lo>/resolve {"version": n}          -> pick a conflict copy
   PUT  /api/v1/blobs/<sha1>            raw bytes (checked against sha1)
@@ -30,7 +32,7 @@ from pathlib import Path
 
 from store import DEVICE_RE, PATH_RE, SHA_RE, TITLE_RE, Store
 
-MAX_BLOB = 64 << 20     # largest Wii save files are a few MiB
+MAX_BLOB = 64 << 20     # saves are a few MiB, memory cards up to 16 MiB
 
 
 def valid_files(files) -> bool:
@@ -77,6 +79,15 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------- GET --
     def do_GET(self):
         p = self._parts()
+        if p == [""]:
+            page = (Path(__file__).parent / "status.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
+            self.wfile.write(page)
+            return
         if p == ["api", "v1", "status"]:
             st = self.store.state
             return self._json(200, {
@@ -119,6 +130,10 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ POST --
     def do_POST(self):
         p = self._parts()
+        # A web page from another origin cannot send this type without a CORS
+        # preflight (which we never answer): blocks cross-site requests.
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            return self._json(415, {"error": "Content-Type must be application/json"})
         if p == ["api", "v1", "wake"]:
             return self._wake()
         body = self._json_body()
@@ -140,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not TITLE_RE.match(tid) or not valid_files(files):
                     return self._json(400, {"error": "bad commit"})
                 return self._json(200, self.store.commit(dev, tid, files, bool(body.get("force"))))
+            if op == "done":
+                return self._json(200, {"standby": self.store.device_done(dev)})
             if op == "ack":
                 tid, n = body.get("title", ""), body.get("version")
                 if not TITLE_RE.match(tid) or not isinstance(n, int):
@@ -158,6 +175,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             req = urllib.request.Request(self.wake_url.rstrip("/") + "/arm", method="POST")
             with urllib.request.urlopen(req, timeout=5) as r:
+                self.store.wake_requested()
                 return self._json(200, {"ok": True, "wake": json.loads(r.read() or b"{}")})
         except (OSError, ValueError) as e:
             return self._json(502, {"error": f"wake server: {e}"})

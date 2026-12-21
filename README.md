@@ -29,9 +29,9 @@ All behind a loading screen. Saves are versioned on the server; if a save change
 python3 server/wii_wake_server.py --friend-code <16 digits> --title-id <wii-sync channel>
 python3 sync/sync_server.py --wake-url http://127.0.0.1:8080
 
-# where you play
+# where you play: opens a window with your games
 python3 launcher/remote_play.py --server http://<home>:8091 \
-    --dolphin-user ~/wii-remote-play/dolphin --library ~/wii/library --id RMCP01
+    --dolphin-user ~/wii-remote-play/dolphin --library ~/wii/library
 ```
 
 ## 💡 Waking the Wii
@@ -67,8 +67,8 @@ So: **if we control the Wii's mail server, we can wake it up by sending it an em
 | 6 | **Hardware test: does the Wii wake up?** | ⏳ |
 | 7 | `check.cgi` + HMAC accepted by Dolphin's WiiConnect24 emulation ([research §10](docs/research.md)) | ✅ |
 | 8 | Save sync server with versions and conflicts ([sync/](sync/)) | ✅ |
-| 9 | "Play on my Wii" launcher for Dolphin ([launcher/](launcher/)) | ✅ terminal version |
-| 10 | Wii sync homebrew ([wii-sync/](wii-sync/)) | 🧱 skeleton |
+| 9 | "Play on my Wii" launcher for Dolphin ([launcher/](launcher/)) | ✅ window with loading screen |
+| 10 | Wii sync homebrew ([wii-sync/](wii-sync/)) | 🧪 needs Wii testing |
 | 11 | Remote access outside the LAN via **Tailscale** (home Linux as subnet router) | ⏳ |
 | 12 | Loading-screen window, Sunshine/Moonlight entry, iPhone client | 💭 |
 
@@ -113,7 +113,7 @@ wii-remote-play/
 │   └── client.py        # syncs a NAND-layout folder (Dolphin's Wii/ folder)
 ├── launcher/
 │   └── remote_play.py   # loading screen → sync → Dolphin → sync back → wake
-└── wii-sync/            # homebrew (skeleton): reads/writes saves on the NAND
+└── wii-sync/            # homebrew: reads/writes saves on the NAND and memory cards
 ```
 
 ## 🔧 Tool Usage (Experimental)
