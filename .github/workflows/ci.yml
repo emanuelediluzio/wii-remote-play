@@ -15,9 +15,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           make -C wii-sync
+          make -C wii-sync CHANNEL=1 TARGET=channel BUILD=build-channel
           mkdir -p package/apps/wii-remote-play
           cp wii-sync/boot.dol wii-sync/meta.xml wii-sync/config.example.ini package/apps/wii-remote-play/
-          mkdir -p package/debug && cp wii-sync/boot.elf package/debug/
+          mkdir -p package/debug && cp wii-sync/boot.elf wii-sync/channel.elf wii-sync/channel.dol package/debug/
       - uses: actions/upload-artifact@v4
         with:
           name: wii-sync

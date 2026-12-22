@@ -224,5 +224,8 @@ int main(int argc, char **argv)
     fatUnmount("sd:");
     fatUnmount("usb:");
     if (standby) SYS_ResetSystem(SYS_POWEROFF_IDLE, 0, 0);
+#ifdef WRP_CHANNEL
+    SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);    /* no loader to return to */
+#endif
     return 0;
 }

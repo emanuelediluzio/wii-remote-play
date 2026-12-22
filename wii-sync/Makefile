@@ -16,6 +16,12 @@ SOURCES  := source
 INCLUDES := source
 
 CFLAGS   = -g -O2 -Wall $(MACHDEP) $(INCLUDE)
+
+# make CHANNEL=1 TARGET=channel BUILD=build-channel: variant installed as a NAND title
+ifeq ($(CHANNEL),1)
+CFLAGS  += -DWRP_CHANNEL
+endif
+ASFLAGS  = -D_LANGUAGE_ASSEMBLY $(if $(filter 1,$(CHANNEL)),-DWRP_CHANNEL) $(MACHDEP)
 CXXFLAGS = $(CFLAGS)
 LDFLAGS  = -g $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
@@ -32,9 +38,11 @@ export DEPSDIR  := $(CURDIR)/$(BUILD)
 
 CFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 
+SFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.S)))
+
 export LD       := $(CC)
 export OFILES_BIN     := $(addsuffix .o,$(BINFILES))
-export OFILES_SOURCES := $(CFILES:.c=.o)
+export OFILES_SOURCES := $(CFILES:.c=.o) $(SFILES:.S=.o)
 export OFILES   := $(OFILES_BIN) $(OFILES_SOURCES)
 export HFILES   := $(addsuffix .h,$(subst .,_,$(BINFILES)))
 

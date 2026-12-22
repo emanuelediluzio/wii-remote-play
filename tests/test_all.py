@@ -264,5 +264,29 @@ class WiiSyncHostTests(Base):
             self.assertTrue(self.store.has_blob(hashlib.sha1(b"a" * n).hexdigest()), n)
 
 
+class ChannelTests(unittest.TestCase):
+    def test_wad_decrypts_back_to_the_dol(self):
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+            import make_channel as mc
+        except ImportError:
+            self.skipTest("cryptography not installed")
+        import struct
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        common, dol = bytes(range(16)), b"d" * 1000
+        wad = mc.build_wad(b"C" * 0xA00, bytes(0x2A4), bytes(0x208), dol, common)
+        up = lambda n: (n + 63) & ~63
+        certs, tik_len, tmd_len, data_len = (struct.unpack(">I", wad[o:o + 4])[0] for o in (8, 16, 20, 24))
+        tik = wad[64 + up(certs):][:tik_len]
+        tmd = wad[64 + up(certs) + up(tik_len):][:tmd_len]
+        data = wad[64 + up(certs) + up(tik_len) + up(tmd_len):][:data_len]
+        cbc = lambda k, iv, d: Cipher(algorithms.AES(k), modes.CBC(iv)).decryptor().update(d)
+        key = cbc(common, tik[0x1DC:0x1E4] + bytes(8), tik[0x1BF:0x1CF])
+        self.assertEqual(cbc(key, bytes(16), data)[:len(dol)], dol)
+        for blob in (tik, tmd):
+            self.assertEqual(hashlib.sha1(blob[0x140:]).digest()[0], 0)
+        self.assertEqual(tmd[0x1F4:0x208], hashlib.sha1(dol).digest())
+
+
 if __name__ == "__main__":
     unittest.main()
