@@ -30,6 +30,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import sys
 import threading
 import time
@@ -80,6 +81,11 @@ def default_appid(title_id: int) -> str:
     """WiiBrew: parametro-titleid basso-group id. 4842 ("HB") e' il gruppo
     dell'Homebrew Channel, che il nostro canale eredita."""
     return "1-%08X-4842" % (title_id & 0xFFFFFFFF)
+
+
+def new_mail_flag() -> str:
+    """33 cifre casuali, mai tutte zero."""
+    return "".join(secrets.choice("123456789") for _ in range(33))
 
 
 def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
@@ -182,7 +188,9 @@ def make_handler(state: State, cfg: argparse.Namespace):
         # --- strada B: server di posta -----------------------------------
         def check(self, f: dict) -> None:
             interval = str(cfg.interval)
-            flag = ("1" * 33) if state.data["armed"] else ("0" * 33)
+            # KD sembra scaricare solo quando mail.flag cambia: con un valore
+            # fisso, la seconda boot mail viene ignorata.
+            flag = new_mail_flag() if state.data["armed"] else ("0" * 33)
             msg = "\n".join([f.get("chlng", ""), mlid, flag, interval]).encode()
             res = hmac.new(MAIL_CHECK_KEY, msg, hashlib.sha1).hexdigest()
             self.send_text(
