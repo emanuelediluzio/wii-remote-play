@@ -17,6 +17,7 @@ jobs:
           make -C wii-sync
           mkdir -p package/apps/wii-remote-play
           cp wii-sync/boot.dol wii-sync/meta.xml wii-sync/config.example.ini package/apps/wii-remote-play/
+          mkdir -p package/debug && cp wii-sync/boot.elf package/debug/
       - uses: actions/upload-artifact@v4
         with:
           name: wii-sync
