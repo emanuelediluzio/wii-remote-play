@@ -1,12 +1,12 @@
 /*
  * Entry for the channel build only. The Homebrew Channel starts a .dol in
  * virtual mode, but a title booted from NAND starts in real mode at physical
- * 0x3400: set up the memory mapping, then jump to libogc's normal _start.
+ * 0x3400: set up the memory mapping, then jump to libogc's normal entry.
  */
 #ifdef WRP_CHANNEL
 
     .section .stub, "ax", @progbits
-    .extern _start
+    .extern __app_start
     .globl wrp_nand_entry
     .align 2
 
@@ -54,7 +54,7 @@ wrp_nand_entry:
     mtspr 1011, 3
     isync
 
-    set   3, _start
+    set   3, __app_start
     mtsrr0 3
     mfmsr 3
     ori   3, 3, 0x30                /* MSR: translation on */
