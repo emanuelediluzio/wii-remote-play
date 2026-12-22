@@ -76,6 +76,12 @@ class State:
             return True
 
 
+def default_appid(title_id: int) -> str:
+    """WiiBrew: parametro-titleid basso-group id. 4842 ("HB") e' il gruppo
+    dell'Homebrew Channel, che il nostro canale eredita."""
+    return "1-%08X-4842" % (title_id & 0xFFFFFFFF)
+
+
 def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
     """Mail con gli header del title booting e allegato NANDBOOTINFO.
 
@@ -209,14 +215,17 @@ def main() -> None:
     p.add_argument("--title-id", type=lambda s: int(s, 16), default=HOMEBREW_CHANNEL,
                    help="titolo da avviare (default: Homebrew Channel)")
     p.add_argument("--cmd", default="00020002", help="valore di X-Wii-Cmd")
-    p.add_argument("--appid", default="1-AF1BF516-4842",
-                   help="valore di X-Wii-AppID (default: l'esempio di WiiBrew)")
+    p.add_argument("--appid", default=None,
+                   help="valore di X-Wii-AppID (default: 1-<titleid basso>-4842, "
+                        "cioe' il titolo da avviare)")
     p.add_argument("--interval", type=int, default=1,
                    help="intervallo di polling suggerito alla Wii (minuti)")
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--state", default="wii_wake_state.json")
     cfg = p.parse_args()
+    if not cfg.appid:
+        cfg.appid = default_appid(cfg.title_id)
     state = State(cfg.state)
     srv = ThreadingHTTPServer((cfg.host, cfg.port), make_handler(state, cfg))
     print(f"wake server in ascolto su {cfg.host}:{cfg.port} (armato: {state.data['armed']})")
