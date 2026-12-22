@@ -36,6 +36,10 @@ def main() -> None:
     ip, dol = sys.argv[1], Path(sys.argv[2])
     with socket.create_connection((ip, 4299), timeout=90) as s:
         s.sendall(payload(dol.name, bake(dol.read_bytes(), sys.argv[3:]), sys.argv[3:]))
+        s.shutdown(socket.SHUT_WR)
+        s.settimeout(90)
+        while s.recv(64):      # stay until the Wii has read it all and closed
+            pass
     print(f"sent {dol.name} to {ip}")
 
 
