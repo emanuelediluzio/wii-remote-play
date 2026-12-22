@@ -73,6 +73,8 @@ static int save_copy(const u8 *data)
     for (int r = 0; r < 2; r++) {
         char path[128];
         struct stat st;
+        snprintf(path, sizeof(path), "%s/", roots[r]);
+        if (stat(path, &st)) continue;              /* not mounted */
         for (int p = 0; p < 3; p++) {
             snprintf(path, sizeof(path), "%s%s", roots[r], parts[p]);
             mkdir(path, 0777);
