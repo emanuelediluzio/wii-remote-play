@@ -74,11 +74,11 @@ static int save_copy(const u8 *data)
         char path[128];
         struct stat st;
         for (int p = 0; p < 3; p++) {
-            snsay(path, sizeof(path), "%s%s", roots[r], parts[p]);
+            snprintf(path, sizeof(path), "%s%s", roots[r], parts[p]);
             mkdir(path, 0777);
         }
         for (int n = 0; n < 100; n++) {
-            snsay(path, sizeof(path), "%s%s/misc.bin.%02d", roots[r], parts[2], n);
+            snprintf(path, sizeof(path), "%s%s/misc.bin.%02d", roots[r], parts[2], n);
             if (stat(path, &st) == 0) continue;
             FILE *f = fopen(path, "wb");
             if (!f) break;
