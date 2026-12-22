@@ -17,14 +17,16 @@ jobs:
           make -C wii-sync
           make -C wii-sync CHANNEL=1 TARGET=channel BUILD=build-channel
           make -C wii-launch
+          make -C wii-maildump
+          make -C wii-maildump BUILD=build-test TARGET=maildump-test LOCAL=1
           make -C wii-wakegate
           make -C wii-wakegate AUTO=1 TARGET=wakegate-auto BUILD=build-auto
           make -C wii-wakecfg
           make -C wii-wakecfg AUTO=1 TARGET=wakecfg-auto BUILD=build-auto
           mkdir -p package/apps/wii-remote-play
           cp wii-sync/boot.dol wii-sync/meta.xml wii-sync/config.example.ini package/apps/wii-remote-play/
-          cp wii-launch/launch.dol wii-wakecfg/wakecfg.dol wii-wakegate/wakegate.dol package/
-          mkdir -p package/debug && cp wii-wakegate/wakegate-auto.dol wii-wakecfg/wakecfg-auto.dol wii-sync/boot.elf wii-sync/channel.elf wii-sync/channel.dol package/debug/
+          cp wii-launch/launch.dol wii-wakecfg/wakecfg.dol wii-wakegate/wakegate.dol wii-maildump/maildump.dol package/
+          mkdir -p package/debug && cp wii-maildump/maildump-test.dol wii-wakegate/wakegate-auto.dol wii-wakecfg/wakecfg-auto.dol wii-sync/boot.elf wii-sync/channel.elf wii-sync/channel.dol package/debug/
       - uses: actions/upload-artifact@v4
         with:
           name: wii-sync
