@@ -21,6 +21,27 @@
 
 static u8 buf[MISC_SIZE] ATTRIBUTE_ALIGN(32);
 
+/* Test build: everything printed also goes to a NAND file, so that an
+ * unattended run in Dolphin can be read afterwards. */
+#ifdef AUTO_APPLY
+static char report[2048] ATTRIBUTE_ALIGN(32);
+static int report_len;
+#define say(...) do { printf(__VA_ARGS__); \
+    report_len += snprintf(report + report_len, sizeof(report) - report_len, __VA_ARGS__); } while (0)
+static void report_save(void)
+{
+    static const char *path = "/shared2/wrp-test.log";
+    ISFS_Delete(path);
+    ISFS_CreateFile(path, 0, 3, 3, 3);
+    s32 fd = ISFS_Open(path, ISFS_OPEN_RW);
+    if (fd < 0) return;
+    ISFS_Write(fd, report, sizeof(report));
+    ISFS_Close(fd);
+}
+#else
+#define say(...) printf(__VA_ARGS__)
+#endif
+
 static int nand_read(u8 *out)
 {
     s32 fd = ISFS_Open(MISC, ISFS_OPEN_READ);
@@ -53,11 +74,11 @@ static int save_copy(const u8 *data)
         char path[128];
         struct stat st;
         for (int p = 0; p < 3; p++) {
-            snprintf(path, sizeof(path), "%s%s", roots[r], parts[p]);
+            snsay(path, sizeof(path), "%s%s", roots[r], parts[p]);
             mkdir(path, 0777);
         }
         for (int n = 0; n < 100; n++) {
-            snprintf(path, sizeof(path), "%s%s/misc.bin.%02d", roots[r], parts[2], n);
+            snsay(path, sizeof(path), "%s%s/misc.bin.%02d", roots[r], parts[2], n);
             if (stat(path, &st) == 0) continue;
             FILE *f = fopen(path, "wb");
             if (!f) break;
@@ -69,7 +90,7 @@ static int save_copy(const u8 *data)
             size_t got = fread(check, 1, MISC_SIZE, f);
             fclose(f);
             if (got != MISC_SIZE || memcmp(check, data, MISC_SIZE)) break;
-            printf("Copy saved: %s\n", path);
+            say("Copy saved: %s\n", path);
             return 0;
         }
     }
@@ -78,9 +99,9 @@ static int save_copy(const u8 *data)
 
 static void show(const u8 *d)
 {
-    printf("Wake timer field:");
-    for (int i = 0; i < 8; i++) printf(" %02x", d[GATE + i]);
-    printf("\n");
+    say("Wake timer field:");
+    for (int i = 0; i < 8; i++) say(" %02x", d[GATE + i]);
+    say("\n");
 }
 
 static void clear_gate(const u8 *old)
@@ -88,12 +109,12 @@ static void clear_gate(const u8 *old)
     u8 next[MISC_SIZE];
     memcpy(next, old, MISC_SIZE);
     memset(next + GATE, 0, 8);
-    if (save_copy(old)) { printf("Cannot save a copy. Nothing changed.\n"); return; }
+    if (save_copy(old)) { say("Cannot save a copy. Nothing changed.\n"); return; }
     if (nand_write(next)) {
-        printf("Writing FAILED. Old file: %s\n", nand_write(old) ? "NOT restored" : "restored");
+        say("Writing FAILED. Old file: %s\n", nand_write(old) ? "NOT restored" : "restored");
         return;
     }
-    printf("DONE. Wake timer cleared and read back.\n");
+    say("DONE. Wake timer cleared and read back.\n");
 }
 
 int main(void)
@@ -109,41 +130,45 @@ int main(void)
     VIDEO_WaitVSync();
     WPAD_Init();
 
-    printf("\n\nwii-wakegate - WiiConnect24 24 h wake timer\n\n");
+    say("\n\nwii-wakegate - WiiConnect24 24 h wake timer\n\n");
     int patched = perms_unlock_nand();
     int isfs = ISFS_Initialize();
     int fat = fatInitDefault();
-    printf("IOS%d patched=%d isfs=%d storage=%d\n", (int)IOS_GetVersion(), patched, isfs, fat);
+    say("IOS%d patched=%d isfs=%d storage=%d\n", (int)IOS_GetVersion(), patched, isfs, fat);
 
     u8 data[MISC_SIZE];
     int r = isfs < 0 ? isfs : nand_read(data);
     if (r) {
-        printf("Cannot read %s (error %d).\n", MISC, r);
+        say("Cannot read %s (error %d).\n", MISC, r);
     } else {
         show(data);
-        printf("Console clock (Unix time): %08x\n\n", (unsigned)time(NULL));
+        say("Console clock (Unix time): %08x\n\n", (unsigned)time(NULL));
         static const u8 zero[8];
         if (!memcmp(data + GATE, zero, 8)) {
-            printf("The timer is already zero: nothing to clear.\n");
+            say("The timer is already zero: nothing to clear.\n");
         } else if (!fat) {
-            printf("No USB or SD for the copy: nothing will be written.\n");
+            say("No USB or SD for the copy: nothing will be written.\n");
         } else {
-            printf("A = clear the timer\nB or HOME = leave\n\n");
+            say("A = clear the timer\nB or HOME = leave\n\n");
 #ifdef AUTO_APPLY /* test build only */
             clear_gate(data);
+            report_save();
 #else
             for (;;) {
                 WPAD_ScanPads();
                 u32 b = WPAD_ButtonsDown(0);
                 if (b & WPAD_BUTTON_A) { clear_gate(data); break; }
-                if (b & (WPAD_BUTTON_B | WPAD_BUTTON_HOME)) { printf("Nothing changed.\n"); break; }
+                if (b & (WPAD_BUTTON_B | WPAD_BUTTON_HOME)) { say("Nothing changed.\n"); break; }
                 VIDEO_WaitVSync();
             }
 #endif
         }
     }
 
-    printf("\nClosing in 30 s.\n");
+    say("\nClosing in 30 s.\n");
+#ifdef AUTO_APPLY
+    report_save();
+#endif
     sleep(30);
     fatUnmount("sd:");
     fatUnmount("usb:");
