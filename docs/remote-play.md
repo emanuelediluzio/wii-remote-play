@@ -62,10 +62,15 @@ sides differ, open the status page (`http://<home>:8091/`) and pick one.
 ## Wake ↔ sync
 
 - The wake mail's `NANDBOOTINFO` can only boot a NAND title, so wii-sync needs
-  a **forwarder channel** that loads `apps/wii-remote-play/boot.dol`. Build it
-  with ModMii's forwarder builder or CustomizeMii (AHBPROT enabled), install it
-  with a NAND backup at hand, and pass its ID to the wake server with
-  `--title-id`. This repo does not ship a WAD.
+  a **hidden title** (00010008-57525053) holding wii-sync itself. Build it from
+  your own NAND dump with `tools/make_channel.py` (the dol is
+  `make -C wii-sync CHANNEL=1 TARGET=channel BUILD=build-channel`), install the
+  WAD with a WAD manager and a fresh NAND backup at hand, and pass the title ID
+  to the wake server with `--title-id 0001000857525053`. Hidden titles do not
+  appear in the Wii Menu, so there is no banner that could break it. The WAD
+  booted and synced in Dolphin; **it has not been installed on a console**, and
+  the real-mode entry (`source/stub.S`) is unproven there. This repo does not
+  ship a WAD.
 - The server remembers that a wake was requested; when wii-sync finishes, it is
   told to go back to standby (yellow LED). A manual start stays on.
 - Expect 1–3 minutes for "Waking your Wii...": KD polls at most once a minute
@@ -108,7 +113,7 @@ permission checks, waking from standby, GameCube cards on a real drive.
 - [ ] fresh NAND backup (BootMii)
 - [ ] does the boot mail wake it from standby?
 - [ ] does the permission patch let wii-sync read and write saves?
-- [ ] forwarder channel, then the full round: wake → sync → play → sync → standby
+- [ ] install the hidden title, then the full round: wake → sync → play → sync → standby
 
 **Later**
 - [ ] `.rvz`/`.gcz` in the launcher library
