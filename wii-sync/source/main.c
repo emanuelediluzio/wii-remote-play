@@ -141,10 +141,17 @@ int main(int argc, char **argv)
     cards_set_roots(drives, 2, card_backups);
 
     status("Connecting...");
+    /* on a real console net_init() answers -EAGAIN for a while */
     int net = -1;
-    for (int i = 0; i < 20 && net < 0; i++) {
+    for (int i = 0; i < 120; i++) {
         net = net_init();
-        if (net < 0) usleep(500000);
+        if (net >= 0) break;
+        if (i % 10 == 0) {
+            char line[64];
+            snprintf(line, sizeof(line), "Network not ready yet (%d)", net);
+            status(line);
+        }
+        usleep(500000);
     }
 
     wrp_sync_result_t res = {0};
