@@ -15,7 +15,9 @@
 #include <network.h>
 #include <fat.h>
 #include <ogc/isfs.h>
+#include <ogc/machine/processor.h>
 #include <wiiuse/wpad.h>
+#include "http.h"
 #include "perms.h"
 #include "saves.h"
 #include "sync.h"
@@ -25,12 +27,41 @@ void nand_set_backup_dir(const char *dir);
 #define APP_DIR "apps/wii-remote-play"
 
 static FILE *logfile;
+static char server[128];
+static int online;          /* also send each line to the server */
+
+static void send_line(const char *msg)
+{
+    char url[192], body[256], clean[180];
+    int n = 0;
+    for (; msg[n] && n < (int)sizeof(clean) - 1; n++)
+        clean[n] = msg[n] == '"' || msg[n] == '\\' || (unsigned char)msg[n] < 0x20 ? ' ' : msg[n];
+    clean[n] = '\0';
+    snprintf(url, sizeof(url), "%s/api/v1/devices/wii/log", server);
+    snprintf(body, sizeof(body), "{\"line\":\"%s\"}", clean);
+    http_response_t r;
+    if (!http_request("POST", url, "application/json", body, strlen(body), &r))
+        http_free(&r);
+}
 
 static void status(const char *msg)
 {
     printf("  %s\n", msg);
     SYS_Report("wrp: %s\n", msg);
     if (logfile) { fprintf(logfile, "%s\n", msg); fflush(logfile); }
+    if (online) send_line(msg);
+}
+
+/* what decides whether this console lets us read the saves */
+static void diagnose(int patched, int isfs)
+{
+    static u32 num ATTRIBUTE_ALIGN(32);
+    char line[160];
+    num = 0;
+    s32 rc = isfs < 0 ? isfs : ISFS_ReadDir("/title/00010000", NULL, &num);
+    snprintf(line, sizeof(line), "IOS%d AHBPROT=%08x patched=%d isfs=%d readdir=%d titles=%u",
+             (int)IOS_GetVersion(), (unsigned)read32(0xCD800064), patched, isfs, (int)rc, (unsigned)num);
+    status(line);
 }
 
 static void video_init(void)
@@ -86,7 +117,6 @@ int main(int argc, char **argv)
 
     /* A server address given as argument (tools/wiiload.py) needs no config
      * file, so the app can be tried without touching the SD card. */
-    static char server[128];
     const char *root = NULL;
     for (int i = 1; i < argc; i++)
         if (!strncmp(argv[i], "http://", 7)) {
@@ -121,12 +151,16 @@ int main(int argc, char **argv)
     if (net < 0) {
         status("No network.");
     } else {
-        status(perms_unlock_nand() ? "NAND access: unlocked" : "NAND access: default");
-        if (ISFS_Initialize() < 0) {
+        online = 1;
+        status("Connected.");
+        int patched = perms_unlock_nand();
+        int isfs = ISFS_Initialize();
+        diagnose(patched, isfs);
+        if (isfs < 0) {
             status("Cannot open the NAND.");
         } else {
             int rc = sync_run(server, &res, status);
-            char line[128];
+            char line[160];
             snprintf(line, sizeof(line), "Done: %d sent, %d received, %d conflicts, %d skipped, %d errors%s",
                      res.uploaded, res.downloaded, res.conflicts, res.skipped, res.errors,
                      rc ? " (failed)" : "");

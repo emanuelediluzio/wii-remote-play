@@ -11,6 +11,7 @@ API (JSON, v1)
                                         "games": [...]}         -> actions per title
   POST /api/v1/devices/<dev>/commit    {"title": tid, "files": {...}, "force": false}
   POST /api/v1/devices/<dev>/ack       {"title": tid, "version": n}
+  POST /api/v1/devices/<dev>/log       {"line": "..."}          (printed)
   POST /api/v1/devices/<dev>/done      {}                       -> {"standby": bool}
   GET  /                               status page, conflict resolution
   GET  /api/v1/titles/<hi>/<lo>/versions/<n>                    -> manifest
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -155,6 +157,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not TITLE_RE.match(tid) or not valid_files(files):
                     return self._json(400, {"error": "bad commit"})
                 return self._json(200, self.store.commit(dev, tid, files, bool(body.get("force"))))
+            if op == "log":     # what the homebrew shows on the TV
+                line = str(body.get("line", ""))[:200]
+                print(f"[{dev}] {line!r}", file=sys.stderr, flush=True)
+                return self._json(200, {"ok": True})
             if op == "done":
                 return self._json(200, {"standby": self.store.device_done(dev)})
             if op == "ack":
