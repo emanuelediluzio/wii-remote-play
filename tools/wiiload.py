@@ -17,12 +17,23 @@ def payload(name: str, data: bytes, args: list) -> bytes:
     return b"HAXX" + struct.pack(">BBHII", 0, 5, len(argv), len(data), 0) + data + argv
 
 
+MARKER = b"@WRP_SERVER@".ljust(128, b"\0")
+
+
+def bake(data: bytes, args: list) -> bytes:
+    """Write the server address into the slot wii-sync reserves for it."""
+    url = next((a for a in args if a.startswith("http://")), "").encode()
+    if not url or len(url) >= len(MARKER) or data.count(MARKER) != 1:
+        return data
+    return data.replace(MARKER, url.ljust(len(MARKER), b"\0"))
+
+
 def main() -> None:
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     ip, dol = sys.argv[1], Path(sys.argv[2])
     with socket.create_connection((ip, 4299), timeout=15) as s:
-        s.sendall(payload(dol.name, dol.read_bytes(), sys.argv[3:]))
+        s.sendall(payload(dol.name, bake(dol.read_bytes(), sys.argv[3:]), sys.argv[3:]))
     print(f"sent {dol.name} to {ip}")
 
 

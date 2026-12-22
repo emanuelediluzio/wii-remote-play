@@ -30,6 +30,10 @@ static FILE *logfile;
 static char server[128];
 static int online;          /* also send each line to the server */
 
+/* tools/wiiload.py overwrites this with the server address before sending,
+ * so it does not matter whether the loader passes arguments on. */
+static volatile char baked[128] __attribute__((used)) = "@WRP_SERVER@";
+
 static void send_line(const char *msg)
 {
     char url[192], body[256], clean[180];
@@ -123,6 +127,20 @@ int main(int argc, char **argv)
             snprintf(server, sizeof(server), "%s", argv[i]);
             root = "sd:/";      /* log and backups, if a card is there */
         }
+    if (!root) {
+        char url[sizeof(baked)];
+        for (size_t i = 0; i < sizeof(url); i++) url[i] = baked[i];
+        url[sizeof(url) - 1] = '\0';
+        if (!strncmp(url, "http://", 7)) {
+            snprintf(server, sizeof(server), "%s", url);
+            root = "sd:/";
+        }
+    }
+    {
+        char line[64];
+        snprintf(line, sizeof(line), "argc=%d server=%s", argc, *server ? "given" : "from config");
+        status(line);
+    }
     if (!root) root = read_config(server, sizeof(server));
     if (!root) {
         status("Missing " APP_DIR "/config.ini on SD or USB.");
