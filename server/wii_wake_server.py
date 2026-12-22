@@ -126,6 +126,28 @@ def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
     ])
 
 
+def plain_mail(mlid: str) -> str:
+    """Messaggio di solo testo per la bacheca, stesso formato di Mail-Go:
+    serve a capire se la Wii archivia la nostra posta."""
+    boundary = "wiitest" + str(int(time.time()))
+    return CRLF.join([
+        "From: w9999999900000000@wii.com",
+        "Subject: ",
+        f"To: {mlid}@wii.com",
+        "MIME-Version: 1.0",
+        f'Content-Type: MULTIPART/mixed; BOUNDARY="{boundary}"',
+        "",
+        f"--{boundary}",
+        "Content-Type: TEXT/plain; CHARSET=utf-8",
+        "Content-Description: wiimail",
+        "",
+        "Wii Remote Play: messaggio di prova.",
+        "",
+        "",
+        f"--{boundary}--",
+    ])
+
+
 def make_handler(state: State, cfg: argparse.Namespace):
     mlid = "w%016d" % cfg.friend_code
 
@@ -149,9 +171,16 @@ def make_handler(state: State, cfg: argparse.Namespace):
         def form(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(n).decode("latin-1") if n else ""
-            return {k: v[0] for k, v in parse_qs(body).items()}
+            f = {k: v[0] for k, v in parse_qs(body).items()}
+            # mai passwd, mlid o chlng: identificano la console
+            shown = {k: f[k] for k in ("maxsize", "delnum") if k in f}
+            if shown:
+                self.log_message("%s %s", self.path, shown)
+            return f
 
         def mail(self) -> str:
+            if state.data.get("plain"):
+                return plain_mail(mlid)
             return boot_mail(mlid, cfg.title_id, cfg.cmd, cfg.appid)
 
         # --- strada A: entry di download WC24 ---------------------------
@@ -171,7 +200,12 @@ def make_handler(state: State, cfg: argparse.Namespace):
 
         def do_POST(self):
             path = self.path.split("?")[0]
-            if path == "/arm":
+            if path == "/testmail":
+                state.data["plain"] = True
+                state.set_armed(True)
+                self.send_text("pronto: messaggio di prova al prossimo controllo\n")
+            elif path == "/arm":
+                state.data["plain"] = False
                 state.set_armed(True)
                 self.send_text("armato: la Wii si accenderà al prossimo controllo\n")
             elif path == "/disarm":
