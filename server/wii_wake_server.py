@@ -98,7 +98,9 @@ def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
     nbi = CRLF.join(nbi[i:i + 76] for i in range(0, len(nbi), 76))
     boundary = "wiiwake" + str(int(time.time()))
     return CRLF.join([
-        "From: wii-remote-play@local",
+        # Un mittente e-mail fa ignorare X-Wii-Cmd/AppID (WiiBrew): serve un
+        # indirizzo Wii. Questo e' quello degli annunci di sistema.
+        "From: w9999999900000000@wii.com",
         f"To: {mlid}@wii.com",
         "Subject: wake",
         "Date: " + formatdate(usegmt=True),
