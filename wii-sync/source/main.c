@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <gccore.h>
 #include <network.h>
@@ -148,15 +149,37 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    char path[128], card_backups[128];
-    snprintf(path, sizeof(path), "%s" APP_DIR "/last.log", root);
-    logfile = fopen(path, "w");
-    snprintf(path, sizeof(path), "%s" APP_DIR "/backups", root);
-    mkdir(path, 0777);
-    nand_set_backup_dir(path);
-    snprintf(card_backups, sizeof(card_backups), "%s" APP_DIR "/backups/cards", root);
-    static const char *drives[] = {"usb:/", "sd:/"};
-    cards_set_roots(drives, 2, card_backups);
+    /* log and backups only on a drive that is really mounted: mkdir() on a
+     * missing device crashes libogc (seen on a console with no SD card) */
+    static const char *all[] = {"sd:/", "usb:/"};
+    static const char *drives[2];
+    int ndrives = 0;
+    for (int i = 0; i < 2; i++) {
+        DIR *d = opendir(all[i]);
+        if (!d) continue;
+        closedir(d);
+        drives[ndrives++] = all[i];
+    }
+
+    char path[128] = "", card_backups[128] = "";
+    if (ndrives) {
+        snprintf(path, sizeof(path), "%sapps", drives[0]);
+        mkdir(path, 0777);
+        snprintf(path, sizeof(path), "%s" APP_DIR, drives[0]);
+        mkdir(path, 0777);
+        snprintf(path, sizeof(path), "%s" APP_DIR "/last.log", drives[0]);
+        logfile = fopen(path, "w");
+        snprintf(path, sizeof(path), "%s" APP_DIR "/backups", drives[0]);
+        mkdir(path, 0777);
+        snprintf(card_backups, sizeof(card_backups), "%s" APP_DIR "/backups/cards", drives[0]);
+        char line[64];
+        snprintf(line, sizeof(line), "Drive for log and backups: %s", drives[0]);
+        status(line);
+    } else {
+        status("No SD or USB drive: saves are only read, nothing is written.");
+    }
+    nand_set_backup_dir(path);     /* empty = never write to the NAND */
+    cards_set_roots(drives, ndrives, card_backups);
 
     status("Connecting...");
     /* on a real console net_init() answers -EAGAIN for a while */
