@@ -8,13 +8,15 @@ The Homebrew Channel must be open on the Wii. Nothing is stored on the console.
 import socket
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 
 def payload(name: str, data: bytes, args: list) -> bytes:
-    """HAXX, protocol 0.5, args length, data length, 0 = not compressed."""
+    """HAXX, protocol 0.5, args length, zlib data length, original length."""
     argv = b"".join(a.encode() + b"\0" for a in [name, *args])
-    return b"HAXX" + struct.pack(">BBHII", 0, 5, len(argv), len(data), 0) + data + argv
+    packed = zlib.compress(data, 9)
+    return b"HAXX" + struct.pack(">BBHII", 0, 5, len(argv), len(packed), len(data)) + packed + argv
 
 
 MARKER = b"@WRP_SERVER@".ljust(128, b"\0")
@@ -32,7 +34,7 @@ def main() -> None:
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     ip, dol = sys.argv[1], Path(sys.argv[2])
-    with socket.create_connection((ip, 4299), timeout=15) as s:
+    with socket.create_connection((ip, 4299), timeout=90) as s:
         s.sendall(payload(dol.name, bake(dol.read_bytes(), sys.argv[3:]), sys.argv[3:]))
     print(f"sent {dol.name} to {ip}")
 
