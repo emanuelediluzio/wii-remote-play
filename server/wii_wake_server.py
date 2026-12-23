@@ -91,37 +91,42 @@ def new_mail_flag() -> str:
 def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
     """Mail con gli header del title booting e allegato NANDBOOTINFO.
 
-    Header da WiiBrew; struttura MIME come FormulateMail di Mail-Go.
-    Tipo e nome dell'allegato sono un'ipotesi: nessuna fonte li documenta.
+    Header da WiiBrew; struttura MIME come board_mail, che una Wii vera
+    accetta dalla lista dei download. Nome e tipo dell'allegato: WiiBrew
+    cita solo il nome NANDBOOTINFO.
     """
     nbi = base64.b64encode(build_nandbootinfo(title_id)).decode()
     nbi = CRLF.join(nbi[i:i + 76] for i in range(0, len(nbi), 76))
-    boundary = "wiiwake" + str(int(time.time()))
+    text = base64.b64encode("Remote Play".encode("utf-16-be")).decode()
+    inner = "--wiiwake-%d" % time.time()
     return CRLF.join([
-        # Un mittente e-mail fa ignorare X-Wii-Cmd/AppID (WiiBrew): serve un
-        # indirizzo Wii. Questo e' quello degli annunci di sistema.
+        f"Date: {formatdate(usegmt=True)}",
         "From: w9999999900000000@wii.com",
         "To: allusers@wii.com",
-        "Subject: wake",
-        "Date: " + formatdate(usegmt=True),
+        f"Message-ID: <{secrets.token_hex(12)}@wii.com>",
+        "Subject: ",
         "MIME-Version: 1.0",
         f"X-Wii-AppID: {appid}",
         f"X-Wii-Cmd: {cmd}",
-        f'Content-Type: MULTIPART/mixed; BOUNDARY="{boundary}"',
+        f'Content-Type: multipart/mixed; boundary="{inner}"',
+        "Content-Transfer-Encoding: base64",
         "",
-        f"--{boundary}",
-        "Content-Type: TEXT/plain; CHARSET=utf-8",
+        f"--{inner}",
+        "Content-Type: text/plain; charset=utf-16be",
+        "Content-Transfer-Encoding: base64",
         "",
-        "wii-remote-play",
-        "",
-        f"--{boundary}",
-        "Content-Type: APPLICATION/octet-stream; name=NANDBOOTINFO",
-        "Content-Transfer-Encoding: BASE64",
-        "Content-Disposition: attachment; filename=NANDBOOTINFO",
+        text,
+        "", "", "", "",
+        f"--{inner}",
+        "Content-Type: application/octet-stream;",
+        " name=NANDBOOTINFO",
+        "Content-Transfer-Encoding: base64",
+        "Content-Disposition: attachment;",
+        " filename=NANDBOOTINFO",
         "",
         nbi,
         "",
-        f"--{boundary}--",
+        f"--{inner}--",
         "",
     ])
 
