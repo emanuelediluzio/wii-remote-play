@@ -101,7 +101,7 @@ def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
         # Un mittente e-mail fa ignorare X-Wii-Cmd/AppID (WiiBrew): serve un
         # indirizzo Wii. Questo e' quello degli annunci di sistema.
         "From: w9999999900000000@wii.com",
-        f"To: {mlid}@wii.com",
+        "To: allusers@wii.com",
         "Subject: wake",
         "Date: " + formatdate(usegmt=True),
         "MIME-Version: 1.0",
@@ -150,6 +150,42 @@ def test_mails(mlid: str) -> list:
     return out
 
 
+def download_body(mails: list) -> str:
+    """Contenitore dei messaggi scaricati dalla lista dei download (non dal
+    server di posta): formato di WiiBrew e degli annunci di WiiLink."""
+    b = "--BoundaryForDL%s/%07d" % (time.strftime("%Y%m%d%H%M"), secrets.randbelow(10**7))
+    head = f"{b}{CRLF}Content-Type: text/plain{CRLF}{CRLF}"
+    return (head + "This part is ignored." + CRLF * 4
+            + "".join(f"{head}{m}{CRLF}" for m in mails) + f"{b}--{CRLF}")
+
+
+def board_mail() -> str:
+    """Messaggio di prova per la bacheca, come gli annunci di WiiLink."""
+    b64 = lambda t: base64.b64encode(t.encode("utf-16-be")).decode()
+    inner = "--wiitest-%d" % time.time()
+    return CRLF.join([
+        f"Date: {formatdate(usegmt=True)}",
+        "From: w9999999900000000@wii.com",
+        "To: allusers@wii.com",
+        f"Message-ID: <{secrets.token_hex(12)}@wii.com>",
+        "Subject: ",
+        "MIME-Version: 1.0",
+        f"X-Wii-AltName: {b64('Remote Play')}",
+        "X-Wii-MB-NoReply: 1",
+        f'Content-Type: multipart/mixed; boundary="{inner}"',
+        "Content-Transfer-Encoding: base64",
+        "",
+        f"--{inner}",
+        "Content-Type: text/plain; charset=utf-16be",
+        "Content-Transfer-Encoding: base64",
+        "",
+        b64("Prova Remote Play: funziona!"),
+        "", "", "", "",
+        f"--{inner}--",
+        "",
+    ])
+
+
 def make_handler(state: State, cfg: argparse.Namespace):
     mlid = "w%016d" % cfg.friend_code
 
@@ -187,8 +223,11 @@ def make_handler(state: State, cfg: argparse.Namespace):
         def do_GET(self):
             if self.path.split("?")[0] == "/bootmail":
                 if state.take():
-                    self.log_message("boot mail consegnata via /bootmail")
-                    self.send_text(self.mail(), ctype="text/plain",
+                    plain = state.data.get("plain")
+                    self.log_message("%s consegnato via /bootmail",
+                                     "messaggio di prova" if plain else "ordine di accensione")
+                    self.send_text(download_body([board_mail() if plain else self.mail()]),
+                                   ctype="text/plain",
                                    headers={"Last-Modified": formatdate(usegmt=True)})
                 else:
                     self.send_response(304)
@@ -226,7 +265,10 @@ def make_handler(state: State, cfg: argparse.Namespace):
             interval = str(cfg.interval)
             # KD sembra scaricare solo quando mail.flag cambia: con un valore
             # fisso, la seconda boot mail viene ignorata.
-            flag = new_mail_flag() if state.data["armed"] else ("0" * 33)
+            # Con --list-only niente posta normale: KD la scarta (rubrica vuota)
+            # e consumerebbe l'ordine destinato alla lista dei download.
+            armed = state.data["armed"] and not cfg.list_only
+            flag = new_mail_flag() if armed else ("0" * 33)
             msg = "\n".join([f.get("chlng", ""), mlid, flag, interval]).encode()
             res = hmac.new(MAIL_CHECK_KEY, msg, hashlib.sha1).hexdigest()
             self.send_text(
@@ -237,7 +279,7 @@ def make_handler(state: State, cfg: argparse.Namespace):
         def receive(self, f: dict) -> None:
             boundary = "%s/%d" % (time.strftime("%Y%m%d%H%M"), os.getpid())
             mails = []
-            if state.take():
+            if not cfg.list_only and state.take():
                 if state.data.get("plain"):
                     mails = test_mails(mlid)
                     self.log_message("%d messaggi di prova consegnati", len(mails))
@@ -268,6 +310,8 @@ def main() -> None:
                         "cioe' il titolo da avviare)")
     p.add_argument("--interval", type=int, default=1,
                    help="intervallo di polling suggerito alla Wii (minuti)")
+    p.add_argument("--list-only", action="store_true",
+                   help="consegna solo tramite la lista dei download (/bootmail)")
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--state", default="wii_wake_state.json")
