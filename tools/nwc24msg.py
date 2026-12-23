@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Legge e modifica /shared2/wc24/nwc24msg.cfg della Wii.
+"""Reads and edits the Wii's /shared2/wc24/nwc24msg.cfg.
 
-Sperimentale. Layout da https://wiibrew.org/wiki//shared2/wc24/nwc24msg.cfg
+Layout from https://wiibrew.org/wiki//shared2/wc24/nwc24msg.cfg
 
-Comandi:
-  info        <file>                 mostra i campi e verifica il checksum
-  set-wakeup  <file> <0|1>           imposta il flag wakeup (0x3F8)
-  set-url     <file> <slot> <url>    imposta un URL (slot 0..4)
+Commands:
+  info        <file>                 show the fields and check the checksum
+  set-wakeup  <file> <0|1>           set the wakeup flag (0x3F8)
+  set-url     <file> <slot> <url>    set a URL (slot 0..4)
 
-Prima di scrivere crea <file>.bak e si rifiuta di procedere se il checksum
-originale non torna (formato inatteso).
+Before writing it makes <file>.bak, and it refuses to go on if the original
+checksum does not match (unexpected format).
 """
 import shutil
 import struct
@@ -25,7 +25,7 @@ URL_SLOTS = ["account", "check", "receive", "delete", "send"]
 
 
 def checksum(data: bytes) -> int:
-    """Somma delle word big-endian dei primi 1020 byte, & 0xFFFFFFFF."""
+    """Sum of the big-endian words in the first 1020 bytes, & 0xFFFFFFFF."""
     words = struct.unpack(">255I", data[:OFF_CHECKSUM])
     return sum(words) & 0xFFFFFFFF
 
@@ -34,9 +34,9 @@ def load(path: str) -> bytearray:
     with open(path, "rb") as f:
         data = bytearray(f.read())
     if len(data) != SIZE:
-        sys.exit(f"errore: dimensione {len(data)} byte, attesi {SIZE}")
+        sys.exit(f"error: size is {len(data)} bytes, expected {SIZE}")
     if data[:4] != MAGIC:
-        sys.exit(f"errore: magic {bytes(data[:4])!r}, atteso {MAGIC!r}")
+        sys.exit(f"error: magic {bytes(data[:4])!r}, expected {MAGIC!r}")
     return data
 
 
@@ -55,16 +55,16 @@ def info(path: str) -> None:
     reg, = struct.unpack_from(">I", data, 0x14)
     wakeup, = struct.unpack_from(">I", data, OFF_WAKEUP)
     stored, calc = stored_checksum(data), checksum(data)
-    print(f"versione       : {version}")
+    print(f"version        : {version}")
     print(f"friend code    : {fc:016d}")
-    print(f"registrato     : {'si' if reg == 2 else 'no'} ({reg})")
-    print(f"dominio mail   : {cstr(data[0x18:0x58])}")
+    print(f"registered     : {'yes' if reg == 2 else 'no'} ({reg})")
+    print(f"mail domain    : {cstr(data[0x18:0x58])}")
     for i, name in enumerate(URL_SLOTS):
         off = OFF_URLS + i * URL_LEN
         print(f"url {i} {name:<8} : {cstr(data[off:off + URL_LEN])}")
-    print(f"flag wakeup    : {wakeup}")
-    status = "OK" if stored == calc else "NON TORNA"
-    print(f"checksum       : salvato {stored:08X}, calcolato {calc:08X} -> {status}")
+    print(f"wakeup flag    : {wakeup}")
+    status = "OK" if stored == calc else "MISMATCH"
+    print(f"checksum       : stored {stored:08X}, computed {calc:08X} -> {status}")
 
 
 def write(path: str, data: bytearray) -> None:
@@ -72,12 +72,12 @@ def write(path: str, data: bytearray) -> None:
     shutil.copy2(path, path + ".bak")
     with open(path, "wb") as f:
         f.write(data)
-    print(f"scritto {path} (backup in {path}.bak), checksum {checksum(data):08X}")
+    print(f"wrote {path} (backup in {path}.bak), checksum {checksum(data):08X}")
 
 
 def require_valid(data: bytes) -> None:
     if stored_checksum(data) != checksum(data):
-        sys.exit("errore: il checksum originale non torna, non modifico nulla")
+        sys.exit("error: the original checksum does not match, nothing changed")
 
 
 def set_wakeup(path: str, value: str) -> None:
@@ -92,10 +92,10 @@ def set_url(path: str, slot: str, url: str) -> None:
     require_valid(data)
     i = int(slot)
     if not 0 <= i < len(URL_SLOTS):
-        sys.exit("errore: slot deve essere 0..4")
+        sys.exit("error: slot must be 0..4")
     raw = url.encode("ascii")
     if len(raw) >= URL_LEN:
-        sys.exit(f"errore: URL troppo lungo (max {URL_LEN - 1} caratteri)")
+        sys.exit(f"error: URL too long (max {URL_LEN - 1} characters)")
     off = OFF_URLS + i * URL_LEN
     data[off:off + URL_LEN] = raw.ljust(URL_LEN, b"\0")
     write(path, data)

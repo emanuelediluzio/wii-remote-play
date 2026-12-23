@@ -1,34 +1,40 @@
 # server
 
-`wii_wake_server.py` è un server WC24 minimale da far girare sul Linux di casa. Usa solo Python 3.8+ e la libreria standard.
+`wii_wake_server.py` is a minimal WC24 server for the home computer. It needs only Python 3.8+.
+
+Start both servers now and at every boot (Linux with systemd, no root):
 
 ```bash
-python3 server/wii_wake_server.py --friend-code <16 cifre della tua Wii> --port 8080
+sh server/install-services.sh <your Wii's 16-digit friend code>
 ```
 
-Quando è **armato**, alla prossima richiesta della Wii consegna una **boot mail** con allegato `NANDBOOTINFO` (di default avvia l'Homebrew Channel), poi si disarma da solo.
+When **armed**, it hands out one **boot mail** with a `NANDBOOTINFO` attachment at the Wii's next request, then disarms itself.
 
-## Controllo
+## Control
 
-Da casa o dalla tailnet (Tailscale):
+From home or from your tailnet (Tailscale):
 
 ```bash
-curl -X POST http://<linux>:8080/arm      # accendi al prossimo controllo
-curl -X POST http://<linux>:8080/disarm   # annulla
-curl http://<linux>:8080/status
+curl -X POST http://<server>:8080/arm      # turn on at the next check
+curl -X POST http://<server>:8080/disarm   # cancel
+curl http://<server>:8080/status
 ```
 
-> Il server non ha autenticazione: esponilo solo sulla rete di casa e sulla tailnet, mai su internet.
+To have the Wii go back to standby after syncing, arm it through the sync server instead:
 
-## Le due strade
+```bash
+curl -X POST -H "Content-Type: application/json" -d "{}" http://<server>:8091/api/v1/wake
+```
 
-| | Strada A: lista dei download WC24 | Strada B: server di posta |
+> The servers have no password: keep them on your home network and tailnet, never on the internet.
+
+## The two ways
+
+| | A: WC24 download list | B: mail server |
 |---|---|---|
 | Endpoint | `GET /bootmail` | `POST /cgi-bin/check.cgi`, `receive.cgi`, `delete.cgi` |
-| Sulla Wii | una riga in `nwc24dl.bin`, aggiunta da `wii-waketask` | URL di `nwc24msg.cfg` puntati qui |
-| Polling | ogni 2 minuti richiesti, fino a circa 12 osservati | intervallo dato da `check.cgi`, non sempre rispettato |
-| Sveglia una Wii vera? | ✅ **sì** | ❌ no: la posta viene scaricata e poi scartata |
+| On the Wii | one entry in `nwc24dl.bin`, added by `wii-waketask` | URLs in `nwc24msg.cfg` pointed here |
+| Polling | every 2 minutes requested, gaps of up to about 12 seen | interval given by `check.cgi`, not always followed |
+| Wakes a real Wii? | ✅ **yes** | ❌ no: the mail is downloaded and then discarded |
 
-Usa `--list-only`: gli ordini escono solo dalla strada A e la posta normale risponde sempre "nessun messaggio".
-
-Perché la Wii torni in standby dopo la sincronizzazione, arma passando dal server di sincronizzazione (`POST /api/v1/wake`, porta 8091), non direttamente da qui.
+Use `--list-only`: orders go out only through way A, and the normal mail always answers "no mail".

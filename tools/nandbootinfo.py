@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
-"""Crea o legge un file NANDBOOTINFO (/shared2/sys/NANDBOOTINFO).
+"""Creates or reads a NANDBOOTINFO file (/shared2/sys/NANDBOOTINFO).
 
-Layout e packing degli argomenti come in libogc (libogc/wiilaunch.c):
-  0x00 u32 checksum   somma delle word big-endian successive alla prima
+Layout and argument packing as in libogc (libogc/wiilaunch.c):
+  0x00 u32 checksum   sum of the big-endian words after the first
   0x04 u32 argsoff
   0x08 u8  unk1, u8 unk2, u8 apptype, u8 titletype
   0x0C u32 launchcode
   0x10 u32 unknown[2]
   0x18 u64 launcher
   0x20 u8  argbuf[0x1000]
-Totale 0x1020 byte. Checksum verificato su un NANDBOOTINFO reale.
+0x1020 bytes in all. Checksum verified on a real NANDBOOTINFO.
 
-Per il WC24 title booting WiiBrew indica titletype = 8 e argv[0] = title ID
-in esadecimale ASCII. apptype 0x80 come libwc24 di yellows8: con 0x81 una Wii
-vera (menu avviato da Priiloader) si accende ma ignora il titolo.
+For WC24 title booting WiiBrew gives titletype = 8 and argv[0] = title ID in
+ASCII hex. apptype 0x80 as in yellows8's libwc24. On the console we tested the
+Wii Menu ignored the title with 0x80 and 0x81: wii-bootpick reads this file
+instead.
 
-Uso:
-  nandbootinfo.py make <titleid> <uscita> [--titletype 8] [--launchcode 0] [arg ...]
+Usage:
+  nandbootinfo.py make <titleid> <output> [--titletype 8] [--launchcode 0] [arg ...]
   nandbootinfo.py info <file>
 
-Esempio (Homebrew Channel, LULZ):
+Example (Homebrew Channel, LULZ):
   nandbootinfo.py make 000100014C554C5A NANDBOOTINFO
 """
 import argparse
@@ -44,7 +45,7 @@ def build(title_id: int, extra_args=(), titletype=8, apptype=0x80,
     argslen = sum(len(a) for a in raw)
     buflen = ((argslen + 3) & ~3) + 4 * len(argv) + 8
     if buflen > ARGBUF_SIZE:
-        raise ValueError("argomenti troppo lunghi")
+        raise ValueError("arguments too long")
 
     buf = bytearray(ARGBUF_SIZE)
     argp = ARGBUF_SIZE - argslen
@@ -71,8 +72,8 @@ def describe(data: bytes) -> str:
     (stored, argsoff, _, _, apptype, titletype, launchcode, _, _,
      launcher) = struct.unpack_from(">IIBBBBIIIQ", data, 0)
     lines = [
-        f"dimensione : {len(data):#x}",
-        f"checksum   : {stored:08X} (calcolato {checksum(data):08X})",
+        f"size       : {len(data):#x}",
+        f"checksum   : {stored:08X} (computed {checksum(data):08X})",
         f"argsoff    : {argsoff:#x}",
         f"apptype    : {apptype:#x}",
         f"titletype  : {titletype}",

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Estrae un file da un dump NAND di BootMii (nand.bin + keys.bin).
+"""Extracts a file from a BootMii NAND dump (nand.bin + keys.bin).
 
-Uso:
-  nand_extract.py <nand.bin> <keys.bin> ls  [percorso]
-  nand_extract.py <nand.bin> <keys.bin> get <percorso> <destinazione>
+Usage:
+  nand_extract.py <nand.bin> <keys.bin> ls  [path]
+  nand_extract.py <nand.bin> <keys.bin> get <path> <destination>
 
-Esempio:
+Example:
   nand_extract.py nand.bin keys.bin get /shared2/wc24/nwc24msg.cfg nwc24msg.cfg
 
-Solo lettura: il dump non viene mai modificato.
-Formato: https://wiibrew.org/wiki/Hardware/NAND e https://wiibrew.org/wiki/SFFS
-Richiede il pacchetto `cryptography`.
+Read-only: the dump is never changed.
+Format: https://wiibrew.org/wiki/Hardware/NAND and https://wiibrew.org/wiki/SFFS
+Needs the `cryptography` package.
 """
 import struct
 import sys
@@ -28,8 +28,8 @@ FAT_OFFSET = 0x0C
 FST_OFFSET = FAT_OFFSET + NUM_CLUSTERS * 2
 FST_ENTRIES = 0x17FF
 FST_ENTRY_SIZE = 0x20
-NAND_KEY_OFFSET = 0x158  # nel keys.bin di BootMii
-FAT_LAST = 0xFFFB  # >= indica fine catena / cluster speciali
+NAND_KEY_OFFSET = 0x158  # in BootMii's keys.bin
+FAT_LAST = 0xFFFB  # >= means end of chain / special clusters
 
 
 class Nand:
@@ -39,11 +39,11 @@ class Nand:
         size = self.f.tell()
         raw_pages = NUM_CLUSTERS * PAGES_PER_CLUSTER
         if size >= raw_pages * (PAGE_DATA + PAGE_SPARE):
-            self.page_size = PAGE_DATA + PAGE_SPARE  # dump con ECC
+            self.page_size = PAGE_DATA + PAGE_SPARE  # dump with ECC
         elif size >= raw_pages * PAGE_DATA:
-            self.page_size = PAGE_DATA  # dump senza ECC
+            self.page_size = PAGE_DATA  # dump without ECC
         else:
-            sys.exit(f"errore: dimensione del dump inattesa ({size} byte)")
+            sys.exit(f"error: unexpected dump size ({size} bytes)")
         with open(keys_path, "rb") as k:
             keys = k.read()
         self.key = keys[NAND_KEY_OFFSET:NAND_KEY_OFFSET + 16]
@@ -66,7 +66,7 @@ class Nand:
             if best is None or gen > best[1]:
                 best = (i, gen)
         if best is None:
-            sys.exit("errore: nessun superblocco SFFS trovato")
+            sys.exit("error: no SFFS superblock found")
         start, self.generation = best
         self.sb = b"".join(self.cluster(start + j) for j in range(SUPERBLOCK_CLUSTERS))
 
@@ -78,7 +78,7 @@ class Nand:
         name, mode, attr, sub, sib, size = struct.unpack_from(">12sBBHHI", self.sb, off)
         return {
             "name": name.split(b"\0", 1)[0].decode("ascii", "replace"),
-            "type": mode & 3,  # 1 file, 2 cartella
+            "type": mode & 3,  # 1 file, 2 folder
             "sub": sub,
             "sib": sib,
             "size": size,
@@ -92,20 +92,20 @@ class Nand:
             c = e["sib"]
 
     def lookup(self, path: str) -> int:
-        idx = 0  # radice
+        idx = 0  # root
         for part in [p for p in path.split("/") if p]:
             for c, e in self.children(idx):
                 if e["name"] == part:
                     idx = c
                     break
             else:
-                sys.exit(f"errore: '{part}' non trovato in {path}")
+                sys.exit(f"error: '{part}' not found in {path}")
         return idx
 
     def read_file(self, idx: int) -> bytes:
         e = self.entry(idx)
         if e["type"] != 1:
-            sys.exit("errore: non è un file")
+            sys.exit("error: not a file")
         out = bytearray()
         c = e["sub"]
         while c < FAT_LAST and len(out) < e["size"]:
@@ -129,7 +129,7 @@ def main(argv: list) -> None:
         data = nand.read_file(nand.lookup(argv[4]))
         with open(argv[5], "wb") as f:
             f.write(data)
-        print(f"estratti {len(data)} byte in {argv[5]} (superblocco gen {nand.generation})")
+        print(f"extracted {len(data)} bytes to {argv[5]} (superblock gen {nand.generation})")
     else:
         sys.exit(__doc__)
 

@@ -134,6 +134,16 @@ fn primary(text: &str) -> Button<'_> {
     Button::new(RichText::new(text).color(Color32::WHITE).strong()).fill(BLUE).min_size(vec2(0.0, 32.0))
 }
 
+fn step_name(step: Step) -> &'static str {
+    match step {
+        Step::Wake => t("Waking your Wii", "Sveglio la Wii"),
+        Step::Fetch => t("Fetching your saves", "Prendo i salvataggi"),
+        Step::Play => t("Playing. Close Dolphin when you are done", "Si gioca! Chiudi Dolphin quando hai finito"),
+        Step::Save => t("Saving your progress", "Salvo i progressi"),
+        Step::SendHome => t("Sending it home to the Wii", "Li rimando alla Wii"),
+    }
+}
+
 fn card() -> Frame {
     Frame::new()
         .fill(Color32::WHITE)
@@ -597,14 +607,9 @@ impl App {
             ui.add_space(8.0);
             card().inner_margin(Margin::same(20)).show(ui, |ui| {
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(ui.available_width());
                     for (step, state) in &steps {
-                        let name = match step {
-                            Step::Wake => t("Waking your Wii", "Sveglio la Wii"),
-                            Step::Fetch => t("Fetching your saves", "Prendo i salvataggi"),
-                            Step::Play => t("Playing. Close Dolphin when you are done", "Si gioca! Chiudi Dolphin quando hai finito"),
-                            Step::Save => t("Saving your progress", "Salvo i progressi"),
-                            Step::SendHome => t("Sending them home to the Wii", "Li rimando alla Wii"),
-                        };
+                        let name = step_name(*step);
                         ui.horizontal(|ui| {
                             let (dot, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
                             let c = dot.center();
@@ -632,6 +637,18 @@ impl App {
                             ui.label(RichText::new(text).small().color(SOFT)).on_hover_text(why);
                         }
                     }
+                    // What comes next, dimmed.
+                    let all = [Step::Wake, Step::Fetch, Step::Play, Step::Save, Step::SendHome];
+                    let now = steps.last().and_then(|(s, _)| all.iter().position(|a| a == s));
+                    if let (Some(now), None) = (now, &end) {
+                        for step in &all[now + 1..] {
+                            ui.horizontal(|ui| {
+                                let (dot, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                                ui.painter().circle_stroke(dot.center(), 8.0, Stroke::new(1.5_f32, LINE));
+                                ui.label(RichText::new(step_name(*step)).color(SOFT));
+                            });
+                        }
+                    }
                 });
             });
             ui.add_space(6.0);
@@ -640,14 +657,12 @@ impl App {
             match &end {
                 None if waiting => {
                     ui.label(RichText::new(t("It can take up to 12 minutes: the Wii checks for orders only now and then.", "Può volerci fino a 12 minuti: la Wii controlla gli ordini solo ogni tanto.")).small().color(SOFT));
-                    ui.horizontal(|ui| {
-                        if ui.add(primary(t("Play now with the last saves", "Gioca subito con gli ultimi salvataggi"))).clicked() {
-                            s.skip_wait.store(true, Relaxed);
-                        }
-                        if ui.button(t("Cancel", "Annulla")).clicked() {
-                            s.cancel.store(true, Relaxed);
-                        }
-                    });
+                    if ui.add(primary(t("Play now with the last saves", "Gioca subito con gli ultimi salvataggi"))).clicked() {
+                        s.skip_wait.store(true, Relaxed);
+                    }
+                    if ui.button(t("Cancel", "Annulla")).clicked() {
+                        s.cancel.store(true, Relaxed);
+                    }
                 }
                 None => {}
                 Some(End::Cancelled) => close = true,

@@ -15,9 +15,18 @@
 
 <p align="center"><img src="docs/img/app.png" width="760" alt="The app: a library of games with a Play button, and buttons to turn on and sync the Wii"></p>
 
+<table align="center"><tr>
+<td align="center"><img src="docs/img/play.png" width="420" alt="The session screen, waiting for the Wii to wake up"><br><sub>Press Play: it wakes the Wii and gets your saves</sub></td>
+<td align="center"><img src="docs/img/setup.png" width="420" alt="The setup screen: home server, games folder and Dolphin"><br><sub>First start: three things to choose</sub></td>
+</tr></table>
+
+<p align="center"><sub>Screenshots with made-up games. With your own, the app can show the covers from GameTDB.</sub></p>
+
 ---
 
-> ✅ **Works on a real Wii (23 December 2026):** woken from standby over the network three times in one day; the last time it also synced its saves and went back to standby with nobody touching it.
+> ✅ **Works on a real Wii (23 December 2026):** woken from standby over the network, it synced its saves and went back to standby with nobody touching it.
+>
+> 🧪 **Not fully reliable yet:** 3 wake orders out of 4 worked that day. We are looking into the fourth.
 >
 > ⚠️ Tested on **one** console. It modifies system files in the NAND: **always make a full NAND backup before touching anything**, and have Priiloader installed.
 
@@ -112,7 +121,7 @@ The computer's address (`192.168.1.15`) is a constant in `wii-waketask` and `wii
 - **The normal mailbox cannot wake the Wii.** Mail served through `check.cgi`/`receive.cgi` was downloaded and then discarded every time, whatever its format. The download list (a type 2, "message board" entry) works.
 - **The boot mail does wake it.** KD writes `NANDBOOTINFO` exactly as sent and powers the console on.
 - **The Wii Menu ignored the boot order** on this console (its menu is started by Priiloader; we do not know if that is the reason), with `apptype` 0x80 and 0x81. `wii-bootpick` solves it: Priiloader starts it at every power-on, it opens the sync channel if the order is ours, otherwise the Wii Menu.
-- **No 24-hour limit seen:** the timer in `misc.bin` read zero after the first wake, and three wakes in one day worked.
+- **A possible 24-hour limit:** WiiBrew describes a timer in `misc.bin` that blocks a second wake for a day. Three wakes in one day worked, a fourth did not; we have not found out why yet.
 
 ### Known limitations
 

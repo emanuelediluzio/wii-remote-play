@@ -1,28 +1,26 @@
 #!/usr/bin/env python3
-"""Server WC24 minimale per accendere la Wii con una boot mail.
+"""Minimal WC24 server that turns on the Wii with a boot mail.
 
-Gira sul Linux di casa (solo libreria standard di Python 3.8+).
-Quando è "armato", alla prossima richiesta della Wii consegna una boot mail
-con allegato NANDBOOTINFO; poi si disarma da solo.
+Runs on the home computer (Python 3.8+ standard library only). When armed, it
+hands out one boot mail with a NANDBOOTINFO attachment at the Wii's next
+request, then disarms itself.
 
-Due strade per far arrivare la mail alla Wii (vedi docs/research.md):
+Two ways for the mail to reach the Wii (see docs/research.md):
 
-  A) Entry di download WC24 di tipo "msgboard" (come wc24app di yellows8):
-     la Wii scarica   GET /bootmail   ogni N minuti, anche in standby.
-  B) Server di posta (nwc24msg.cfg puntato qui, come RiiConnect24):
+  A) A "message board" entry in the WC24 download list (wii-waketask adds it):
+     the Wii fetches  GET /bootmail  every few minutes, in standby too.
+     This is the one that wakes a real Wii.
+  B) A mail server (nwc24msg.cfg pointed here, like RiiConnect24):
      POST /cgi-bin/check.cgi, /cgi-bin/receive.cgi, /cgi-bin/delete.cgi
+     A real Wii downloads this mail and throws it away. Use --list-only.
 
-Controllo (solo dalla rete di casa o dalla tailnet):
-  POST /arm      arma l'accensione
-  POST /disarm   annulla
-  GET  /status   stato attuale
+Control (home network or tailnet only, there is no password):
+  POST /arm      turn the Wii on at its next check
+  POST /disarm   cancel
+  GET  /status   current state
 
-Avvio:
-  python3 wii_wake_server.py --friend-code 1234567812345678 --port 8080
-
-SPERIMENTALE: il formato della mail è ricostruito dalla documentazione
-(WiiBrew, Mail-Go di RiiConnect24, libwc24 di yellows8), non ancora
-verificato su una Wii reale.
+Start:
+  python3 wii_wake_server.py --friend-code 1234567812345678 --list-only
 """
 import argparse
 import base64
@@ -41,7 +39,7 @@ from urllib.parse import parse_qs
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from nandbootinfo import build as build_nandbootinfo  # noqa: E402
 
-# Chiave HMAC della risposta di check.cgi (da RiiConnect24/Mail-Go, check.go).
+# HMAC key of the check.cgi answer (from RiiConnect24/Mail-Go, check.go).
 MAIL_CHECK_KEY = bytes.fromhex("ce4cf29a3d6be1c2619172b5cb298c8972d450ad")
 HOMEBREW_CHANNEL = 0x000100014C554C5A  # LULZ
 CRLF = "\r\n"
@@ -67,7 +65,7 @@ class State:
             self.save()
 
     def take(self) -> bool:
-        """True se era armato; lo disarma (consegna una sola volta)."""
+        """True if it was armed; disarms it (one delivery only)."""
         with self.lock:
             if not self.data["armed"]:
                 return False
@@ -78,22 +76,21 @@ class State:
 
 
 def default_appid(title_id: int) -> str:
-    """WiiBrew: parametro-titleid basso-group id. 4842 ("HB") e' il gruppo
-    dell'Homebrew Channel, che il nostro canale eredita."""
+    """WiiBrew: parameter-low title ID-group ID. 4842 ("HB") is the Homebrew
+    Channel's group, which our channel inherits."""
     return "1-%08X-4842" % (title_id & 0xFFFFFFFF)
 
 
 def new_mail_flag() -> str:
-    """33 cifre casuali, mai tutte zero."""
+    """33 random digits, never all zero."""
     return "".join(secrets.choice("123456789") for _ in range(33))
 
 
 def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
-    """Mail con gli header del title booting e allegato NANDBOOTINFO.
+    """Mail with the title booting headers and a NANDBOOTINFO attachment.
 
-    Header da WiiBrew; struttura MIME come board_mail, che una Wii vera
-    accetta dalla lista dei download. Nome e tipo dell'allegato: WiiBrew
-    cita solo il nome NANDBOOTINFO.
+    Headers from WiiBrew, MIME layout as in board_mail. Wakes a real Wii when
+    delivered through the download list.
     """
     nbi = base64.b64encode(build_nandbootinfo(title_id)).decode()
     nbi = CRLF.join(nbi[i:i + 76] for i in range(0, len(nbi), 76))
@@ -132,16 +129,16 @@ def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
 
 
 def test_mails(mlid: str) -> list:
-    """Messaggi di prova per la bacheca, uno per ogni combinazione di mittente
-    e intestazioni: quello che compare dice quale forma la Wii accetta."""
+    """Test messages for the message board, one for each mix of sender and
+    headers: the one that shows up tells which form the Wii accepts."""
     nintendo = "w9999999900000000@wii.com"
     own = f"{mlid}@wii.com"
-    # valori d'esempio di WiiBrew per un messaggio della bacheca
+    # WiiBrew's example values for a message board mail
     board = ["X-Wii-AppID: 3-48414541-3031", "X-Wii-Cmd: 00048001"]
     out = []
     for name, sender, extra in (("A", own, []), ("B", own, board),
                                 ("C", nintendo, []), ("D", nintendo, board)):
-        text = base64.b64encode(f"Prova {name}".encode("utf-16-be")).decode()
+        text = base64.b64encode(f"Test {name}".encode("utf-16-be")).decode()
         out.append(CRLF.join([
             f"Date: {formatdate(usegmt=False)}",
             f"From: {sender}",
@@ -156,8 +153,8 @@ def test_mails(mlid: str) -> list:
 
 
 def download_body(mails: list) -> str:
-    """Contenitore dei messaggi scaricati dalla lista dei download (non dal
-    server di posta): formato di WiiBrew e degli annunci di WiiLink."""
+    """Container for messages fetched through the download list (not the mail
+    server): format from WiiBrew and WiiLink's announcements."""
     b = "--BoundaryForDL%s/%07d" % (time.strftime("%Y%m%d%H%M"), secrets.randbelow(10**7))
     head = f"{b}{CRLF}Content-Type: text/plain{CRLF}{CRLF}"
     return (head + "This part is ignored." + CRLF * 4
@@ -165,7 +162,7 @@ def download_body(mails: list) -> str:
 
 
 def board_mail() -> str:
-    """Messaggio di prova per la bacheca, come gli annunci di WiiLink."""
+    """Test message for the message board, like WiiLink's announcements."""
     b64 = lambda t: base64.b64encode(t.encode("utf-16-be")).decode()
     inner = "--wiitest-%d" % time.time()
     return CRLF.join([
@@ -184,7 +181,7 @@ def board_mail() -> str:
         "Content-Type: text/plain; charset=utf-16be",
         "Content-Transfer-Encoding: base64",
         "",
-        b64("Prova Remote Play: funziona!"),
+        b64("Remote Play test: it works!"),
         "", "", "", "",
         f"--{inner}--",
         "",
@@ -215,7 +212,7 @@ def make_handler(state: State, cfg: argparse.Namespace):
             n = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(n).decode("latin-1") if n else ""
             f = {k: v[0] for k, v in parse_qs(body).items()}
-            # mai passwd, mlid o chlng: identificano la console
+            # never passwd, mlid or chlng: they identify the console
             shown = {k: f[k] for k in ("maxsize", "delnum") if k in f}
             if shown:
                 self.log_message("%s %s", self.path, shown)
@@ -224,13 +221,13 @@ def make_handler(state: State, cfg: argparse.Namespace):
         def mail(self) -> str:
             return boot_mail(mlid, cfg.title_id, cfg.cmd, cfg.appid)
 
-        # --- strada A: entry di download WC24 ---------------------------
+        # --- way A: WC24 download list ----------------------------------
         def do_GET(self):
             if self.path.split("?")[0] == "/bootmail":
                 if state.take():
                     plain = state.data.get("plain")
-                    self.log_message("%s consegnato via /bootmail",
-                                     "messaggio di prova" if plain else "ordine di accensione")
+                    self.log_message("%s delivered through /bootmail",
+                                     "test message" if plain else "wake order")
                     self.send_text(download_body([board_mail() if plain else self.mail()]),
                                    ctype="text/plain",
                                    headers={"Last-Modified": formatdate(usegmt=True)})
@@ -247,14 +244,14 @@ def make_handler(state: State, cfg: argparse.Namespace):
             if path == "/testmail":
                 state.data["plain"] = True
                 state.set_armed(True)
-                self.send_text("pronto: messaggio di prova al prossimo controllo\n")
+                self.send_text("ready: test message at the next check\n")
             elif path == "/arm":
                 state.data["plain"] = False
                 state.set_armed(True)
-                self.send_text("armato: la Wii si accenderà al prossimo controllo\n")
+                self.send_text("armed: the Wii will turn on at its next check\n")
             elif path == "/disarm":
                 state.set_armed(False)
-                self.send_text("disarmato\n")
+                self.send_text("disarmed\n")
             elif path == "/cgi-bin/check.cgi":
                 self.check(self.form())
             elif path == "/cgi-bin/receive.cgi":
@@ -265,13 +262,13 @@ def make_handler(state: State, cfg: argparse.Namespace):
             else:
                 self.send_text("not found\n", 404)
 
-        # --- strada B: server di posta -----------------------------------
+        # --- way B: mail server ------------------------------------------
         def check(self, f: dict) -> None:
             interval = str(cfg.interval)
-            # KD sembra scaricare solo quando mail.flag cambia: con un valore
-            # fisso, la seconda boot mail viene ignorata.
-            # Con --list-only niente posta normale: KD la scarta (rubrica vuota)
-            # e consumerebbe l'ordine destinato alla lista dei download.
+            # KD seems to download only when mail.flag changes: with a fixed
+            # value the second boot mail is ignored.
+            # With --list-only there is no normal mail: KD discards it, and
+            # it would use up the order meant for the download list.
             armed = state.data["armed"] and not cfg.list_only
             flag = new_mail_flag() if armed else ("0" * 33)
             msg = "\n".join([f.get("chlng", ""), mlid, flag, interval]).encode()
@@ -287,10 +284,10 @@ def make_handler(state: State, cfg: argparse.Namespace):
             if not cfg.list_only and state.take():
                 if state.data.get("plain"):
                     mails = test_mails(mlid)
-                    self.log_message("%d messaggi di prova consegnati", len(mails))
+                    self.log_message("%d test messages delivered", len(mails))
                 else:
                     mails.append(self.mail())
-                    self.log_message("boot mail consegnata via receive.cgi")
+                    self.log_message("boot mail delivered through receive.cgi")
             parts = "".join(f"\r\n--{boundary}\r\nContent-Type: text/plain\r\n\r\n{m}"
                             for m in mails)
             size = sum(len(m) for m in mails)
@@ -304,19 +301,19 @@ def make_handler(state: State, cfg: argparse.Namespace):
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Server WC24 per accendere la Wii")
+    p = argparse.ArgumentParser(description="WC24 server that turns on the Wii")
     p.add_argument("--friend-code", type=int, required=True,
-                   help="friend code della Wii (16 cifre, da nwc24msg.cfg)")
+                   help="the Wii's friend code (16 digits, from nwc24msg.cfg)")
     p.add_argument("--title-id", type=lambda s: int(s, 16), default=HOMEBREW_CHANNEL,
-                   help="titolo da avviare (default: Homebrew Channel)")
-    p.add_argument("--cmd", default="00020002", help="valore di X-Wii-Cmd")
+                   help="title to boot (default: Homebrew Channel)")
+    p.add_argument("--cmd", default="00020002", help="X-Wii-Cmd value")
     p.add_argument("--appid", default=None,
-                   help="valore di X-Wii-AppID (default: 1-<titleid basso>-4842, "
-                        "cioe' il titolo da avviare)")
+                   help="X-Wii-AppID value (default: 1-<low title ID>-4842, "
+                        "the title to boot)")
     p.add_argument("--interval", type=int, default=1,
-                   help="intervallo di polling suggerito alla Wii (minuti)")
+                   help="polling interval suggested to the Wii (minutes)")
     p.add_argument("--list-only", action="store_true",
-                   help="consegna solo tramite la lista dei download (/bootmail)")
+                   help="deliver only through the download list (/bootmail)")
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--state", default="wii_wake_state.json")
@@ -325,7 +322,7 @@ def main() -> None:
         cfg.appid = default_appid(cfg.title_id)
     state = State(cfg.state)
     srv = ThreadingHTTPServer((cfg.host, cfg.port), make_handler(state, cfg))
-    print(f"wake server in ascolto su {cfg.host}:{cfg.port} (armato: {state.data['armed']})")
+    print(f"wake server listening on {cfg.host}:{cfg.port} (armed: {state.data['armed']})")
     srv.serve_forever()
 
 
