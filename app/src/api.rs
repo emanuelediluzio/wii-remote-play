@@ -51,17 +51,46 @@ pub struct Title {
     pub conflicts: Vec<ConflictCopy>,
 }
 
+/// A game on the Wii's USB drive, as reported by wii-sync.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WiiGame {
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Status {
     #[serde(default)]
     pub devices: BTreeMap<String, Device>,
     #[serde(default)]
     pub titles: BTreeMap<String, Title>,
+    #[serde(default)]
+    pub games: BTreeMap<String, Vec<WiiGame>>,
 }
 
 impl Status {
     pub fn wii_done(&self) -> f64 {
         self.devices.get("wii").map_or(0.0, |d| d.last_done)
+    }
+
+    /// Games on the Wii, once each and by title. Skips the "._" files that
+    /// macOS leaves on USB drives.
+    pub fn wii_games(&self) -> Vec<WiiGame> {
+        let mut out: Vec<WiiGame> = self.games.get("wii").into_iter().flatten()
+            .filter(|g| !g.title.starts_with("._"))
+            .filter(|g| (4..=6).contains(&g.id.len()) && g.id.bytes().all(|b| b.is_ascii_alphanumeric()))
+            .cloned()
+            .collect();
+        for g in &mut out {
+            if g.title.trim().is_empty() {
+                g.title = g.id.clone();
+            }
+        }
+        out.sort_by_key(|g| (g.title.to_lowercase(), g.id.clone()));
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|g| seen.insert(g.id.clone()));
+        out
     }
 }
 
@@ -137,5 +166,23 @@ impl Server {
     pub fn resolve(&self, title: &str, version: u64) -> Res<()> {
         let r = self.post(&format!("/api/v1/titles/{title}/resolve"), json!({ "version": version }))?;
         if r["ok"] == true { Ok(()) } else { Err("the server refused the choice".into()) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wii_games_are_clean() {
+        let s: Status = serde_json::from_str(r#"{"games": {"wii": [
+            {"id": "RMGP01", "title": "Super Mario Galaxy", "platform": "wii"},
+            {"id": "RMGP01", "title": "._Super Mario Galaxy", "platform": "wii"},
+            {"id": "RMGP01", "title": "Super Mario Galaxy"},
+            {"id": "../../x", "title": "bad"},
+            {"id": "ABCP01", "title": ""}]}}"#).unwrap();
+        let g: Vec<_> = s.wii_games().into_iter().map(|g| g.title).collect();
+        assert_eq!(g, ["ABCP01", "Super Mario Galaxy"]);
+        assert!(serde_json::from_str::<Status>("{}").unwrap().wii_games().is_empty());
     }
 }

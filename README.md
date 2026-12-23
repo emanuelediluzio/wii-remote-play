@@ -37,6 +37,7 @@
 One window for everything, in English or Italian ([app/](app/), written in Rust):
 
 - **Play** (Wii in standby, yellow light): wakes the Wii, fetches its saves, opens Dolphin on the game and, when you close it, sends your progress back to the Wii.
+- **Your whole collection**: games that are only on the Wii's USB drive show up dimmed. Games run on the computer, so copy the ones you want to play into your games folder.
 - **Turn on the Wii** / **Sync the Wii**: wakes the console from anywhere, and leaves it on or puts it back to sleep.
 - **Saves changed in two places?** It asks which one to keep; the other stays on the server.
 

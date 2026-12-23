@@ -13,7 +13,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use wrp::api::{Server, Status};
+use wrp::api::{Server, Status, WiiGame};
 use wrp::games::{scan, Game};
 use wrp::session::{End, Session, State, Step, WAKE_TIMEOUT};
 use wrp::settings::Settings;
@@ -132,6 +132,17 @@ fn clock(d: Duration) -> String {
 
 fn primary(text: &str) -> Button<'_> {
     Button::new(RichText::new(text).color(Color32::WHITE).strong()).fill(BLUE).min_size(vec2(0.0, 32.0))
+}
+
+fn open_folder(dir: &std::path::Path) -> Res<()> {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    Command::new(program).arg(dir).spawn().map(|_| ()).map_err(wrp::msg)
 }
 
 fn step_name(step: Step) -> &'static str {
@@ -439,6 +450,9 @@ impl App {
         self.covers.insert(id.into(), None);
         let id = id.to_string();
         self.spawn(ui.ctx(), move || {
+            // A few at a time: the library can be long.
+            static TURN: Mutex<()> = Mutex::new(());
+            let _turn = TURN.lock();
             let img = fetch_cover(&id).and_then(|b| decode(&b));
             Event::Cover(id, img)
         });
@@ -460,65 +474,108 @@ impl App {
                 }
             });
         });
-        if self.games.is_empty() {
-            ui.add_space(60.0);
-            ui.vertical_centered(|ui| {
-                if self.scanning {
-                    let (dot, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-                    busy(ui, dot);
-                } else {
-                    ui.label(RichText::new(t("No games in this folder", "Nessun gioco in questa cartella")).strong());
-                    ui.label(RichText::new(self.cfg.library.display().to_string()).color(SOFT));
-                    ui.label(RichText::new(t("Put your own .iso or .wbfs backups there, then refresh.", "Mettici le tue copie .iso o .wbfs e poi aggiorna.")).color(SOFT));
-                }
-            });
-            return;
-        }
         let needle = self.search.to_lowercase();
         let list: Vec<Game> = self.games.iter().filter(|g| g.title.to_lowercase().contains(&needle)).cloned().collect();
+        let away: Vec<WiiGame> = match &self.status {
+            Some(Ok(s)) => s.wii_games().into_iter()
+                .filter(|w| !self.games.iter().any(|g| g.id == w.id) && w.title.to_lowercase().contains(&needle))
+                .collect(),
+            _ => vec![],
+        };
         let mut chosen = None;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let size = vec2(168.0, 292.0);
+            if self.games.is_empty() {
+                ui.add_space(24.0);
+                ui.vertical_centered(|ui| {
+                    if self.scanning {
+                        let (dot, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                        busy(ui, dot);
+                    } else {
+                        ui.label(RichText::new(t("No games in this folder", "Nessun gioco in questa cartella")).strong());
+                        ui.label(RichText::new(self.cfg.library.display().to_string()).color(SOFT));
+                        ui.label(RichText::new(t("Put your own .iso or .wbfs backups there, then refresh.", "Mettici le tue copie .iso o .wbfs e poi aggiorna.")).color(SOFT));
+                    }
+                });
+                ui.add_space(24.0);
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
                 for g in &list {
-                    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-                    if !ui.is_rect_visible(rect) {
-                        continue;
-                    }
-                    let hot = r.hovered() || r.has_focus();
-                    let p = ui.painter();
-                    p.rect(rect, 12, Color32::WHITE, Stroke::new(if hot { 2.0_f32 } else { 1.0 }, if hot { BLUE } else { LINE }), egui::StrokeKind::Inside);
-                    let art = egui::Rect::from_min_size(rect.min + vec2(9.0, 9.0), vec2(150.0, 210.0));
-                    if let Some(tex) = self.cover(ui, &g.id) {
-                        egui::Image::new((tex.id(), tex.size_vec2())).corner_radius(8).paint_at(ui, art);
-                    } else {
-                        // No cover: a coloured tile, always the same for a game.
-                        let hue = g.id.bytes().fold(7u32, |a, b| (a ^ u32::from(b)).wrapping_mul(0x0100_0193)) / 7 % 360;
-                        let color = egui::ecolor::HsvaGamma { h: hue as f32 / 360.0, s: 0.62, v: 0.68, a: 1.0 };
-                        ui.painter().rect_filled(art, 8, color);
-                        let text = ui.painter().layout(g.title.clone(), FontId::proportional(19.0), Color32::WHITE, 126.0);
-                        ui.painter().galley(art.center() - text.size() / 2.0, text, Color32::WHITE);
-                    }
-                    let p = ui.painter();
-                    let mut name = g.title.clone();
-                    if name.chars().count() > 20 {
-                        name = name.chars().take(19).collect::<String>().trim_end().to_string() + "…";
-                    }
-                    p.text(rect.min + vec2(11.0, 226.0), Align2::LEFT_TOP, name, FontId::proportional(14.0), INK);
-                    let button = egui::Rect::from_min_size(rect.min + vec2(9.0, 251.0), vec2(150.0, 32.0));
-                    p.rect_filled(button, 8, if hot { BLUE } else { BLUE.gamma_multiply(0.12) });
-                    p.text(button.center(), Align2::CENTER_CENTER, t("Play", "Gioca"), FontId::proportional(15.0), if hot { Color32::WHITE } else { BLUE });
-                    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{} {}", t("Play", "Gioca"), g.title)));
-                    if r.on_hover_text(&g.title).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    if self.tile(ui, &g.id, &g.title, true) {
                         chosen = Some(g.clone());
                     }
                 }
             });
+            if !away.is_empty() {
+                ui.add_space(14.0);
+                ui.heading(format!("{} ({})", t("Only on your Wii", "Solo sulla Wii"), away.len()));
+                ui.label(RichText::new(t(
+                    "Games run on this computer. To play one of these here, copy its folder from \"wbfs\" on the Wii's USB drive to your games folder, then refresh.",
+                    "I giochi girano su questo computer. Per giocarne uno qui, copia la sua cartella da \"wbfs\", sulla chiavetta della Wii, nella tua cartella dei giochi e poi aggiorna.")).color(SOFT));
+                ui.horizontal(|ui| {
+                    if ui.button(t("Open my games folder", "Apri la mia cartella dei giochi")).clicked() {
+                        if let Err(e) = open_folder(&self.cfg.library) {
+                            self.notice = Some((RED, e));
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
+                    for g in &away {
+                        self.tile(ui, &g.id, &g.title, false);
+                    }
+                });
+            }
         });
         if let Some(g) = chosen {
             self.play(ui.ctx(), g);
         }
+    }
+
+    /// One game. `here`: it is on this computer and can be played; otherwise
+    /// it is drawn dimmed. True when clicked to play.
+    fn tile(&mut self, ui: &mut Ui, id: &str, title: &str, here: bool) -> bool {
+        let sense = if here { Sense::click() } else { Sense::hover() };
+        let (rect, r) = ui.allocate_exact_size(vec2(168.0, 292.0), sense);
+        if !ui.is_rect_visible(rect) {
+            return false;
+        }
+        let hot = here && (r.hovered() || r.has_focus());
+        let p = ui.painter();
+        let paper = if here { Color32::WHITE } else { PAGE };
+        p.rect(rect, 12, paper, Stroke::new(if hot { 2.0_f32 } else { 1.0 }, if hot { BLUE } else { LINE }), egui::StrokeKind::Inside);
+        let art = egui::Rect::from_min_size(rect.min + vec2(9.0, 9.0), vec2(150.0, 210.0));
+        if let Some(tex) = self.cover(ui, id) {
+            egui::Image::new((tex.id(), tex.size_vec2())).corner_radius(8).paint_at(ui, art);
+        } else {
+            // No cover: a coloured tile, always the same for a game.
+            let hue = id.bytes().fold(7u32, |a, b| (a ^ u32::from(b)).wrapping_mul(0x0100_0193)) / 7 % 360;
+            let color = egui::ecolor::HsvaGamma { h: hue as f32 / 360.0, s: 0.62, v: 0.68, a: 1.0 };
+            ui.painter().rect_filled(art, 8, color);
+            let text = ui.painter().layout(title.to_string(), FontId::proportional(19.0), Color32::WHITE, 126.0);
+            ui.painter().galley(art.center() - text.size() / 2.0, text, Color32::WHITE);
+        }
+        let p = ui.painter();
+        if !here {
+            p.rect_filled(art, 8, PAGE.gamma_multiply(0.62));
+        }
+        let mut name = title.to_string();
+        if name.chars().count() > 20 {
+            name = name.chars().take(19).collect::<String>().trim_end().to_string() + "…";
+        }
+        p.text(rect.min + vec2(11.0, 226.0), Align2::LEFT_TOP, name, FontId::proportional(14.0), if here { INK } else { SOFT });
+        let button = egui::Rect::from_min_size(rect.min + vec2(9.0, 251.0), vec2(150.0, 32.0));
+        if here {
+            p.rect_filled(button, 8, if hot { BLUE } else { BLUE.gamma_multiply(0.12) });
+            p.text(button.center(), Align2::CENTER_CENTER, t("Play", "Gioca"), FontId::proportional(15.0), if hot { Color32::WHITE } else { BLUE });
+        } else {
+            p.text(button.center(), Align2::CENTER_CENTER, t("Only on the Wii", "Solo sulla Wii"), FontId::proportional(13.0), SOFT);
+        }
+        let label = format!("{} {title}", if here { t("Play", "Gioca") } else { t("Only on the Wii:", "Solo sulla Wii:") });
+        r.widget_info(|| egui::WidgetInfo::labeled(if here { egui::WidgetType::Button } else { egui::WidgetType::Label }, here, label.clone()));
+        let r = r.on_hover_text(title);
+        here && r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 
     fn setup(&mut self, ui: &mut Ui) {
