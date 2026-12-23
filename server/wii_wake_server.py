@@ -126,26 +126,28 @@ def boot_mail(mlid: str, title_id: int, cmd: str, appid: str) -> str:
     ])
 
 
-def plain_mail(mlid: str) -> str:
-    """Messaggio di solo testo per la bacheca, stesso formato di Mail-Go:
-    serve a capire se la Wii archivia la nostra posta."""
-    boundary = "wiitest" + str(int(time.time()))
-    return CRLF.join([
-        "From: w9999999900000000@wii.com",
-        "Subject: ",
-        f"To: {mlid}@wii.com",
-        "MIME-Version: 1.0",
-        f'Content-Type: MULTIPART/mixed; BOUNDARY="{boundary}"',
-        "",
-        f"--{boundary}",
-        "Content-Type: TEXT/plain; CHARSET=utf-8",
-        "Content-Description: wiimail",
-        "",
-        "Wii Remote Play: messaggio di prova.",
-        "",
-        "",
-        f"--{boundary}--",
-    ])
+def test_mails(mlid: str) -> list:
+    """Messaggi di prova per la bacheca, uno per ogni combinazione di mittente
+    e intestazioni: quello che compare dice quale forma la Wii accetta."""
+    nintendo = "w9999999900000000@wii.com"
+    own = f"{mlid}@wii.com"
+    # valori d'esempio di WiiBrew per un messaggio della bacheca
+    board = ["X-Wii-AppID: 3-48414541-3031", "X-Wii-Cmd: 00048001"]
+    out = []
+    for name, sender, extra in (("A", own, []), ("B", own, board),
+                                ("C", nintendo, []), ("D", nintendo, board)):
+        text = base64.b64encode(f"Prova {name}".encode("utf-16-be")).decode()
+        out.append(CRLF.join([
+            f"Date: {formatdate(usegmt=False)}",
+            f"From: {sender}",
+            f"To: {mlid}@wii.com",
+            f"Message-ID: <{secrets.token_hex(12)}@wii.com>",
+            "Subject: ",
+            "MIME-Version: 1.0",
+            "Content-Type: text/plain; charset=utf-16BE",
+            "Content-Transfer-Encoding: base64",
+            *extra, "", text, ""]))
+    return out
 
 
 def make_handler(state: State, cfg: argparse.Namespace):
@@ -179,8 +181,6 @@ def make_handler(state: State, cfg: argparse.Namespace):
             return f
 
         def mail(self) -> str:
-            if state.data.get("plain"):
-                return plain_mail(mlid)
             return boot_mail(mlid, cfg.title_id, cfg.cmd, cfg.appid)
 
         # --- strada A: entry di download WC24 ---------------------------
@@ -238,8 +238,12 @@ def make_handler(state: State, cfg: argparse.Namespace):
             boundary = "%s/%d" % (time.strftime("%Y%m%d%H%M"), os.getpid())
             mails = []
             if state.take():
-                self.log_message("boot mail consegnata via receive.cgi")
-                mails.append(self.mail())
+                if state.data.get("plain"):
+                    mails = test_mails(mlid)
+                    self.log_message("%d messaggi di prova consegnati", len(mails))
+                else:
+                    mails.append(self.mail())
+                    self.log_message("boot mail consegnata via receive.cgi")
             parts = "".join(f"\r\n--{boundary}\r\nContent-Type: text/plain\r\n\r\n{m}"
                             for m in mails)
             size = sum(len(m) for m in mails)
