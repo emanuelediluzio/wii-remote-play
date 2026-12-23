@@ -12,7 +12,8 @@ Layout e packing degli argomenti come in libogc (libogc/wiilaunch.c):
 Totale 0x1020 byte. Checksum verificato su un NANDBOOTINFO reale.
 
 Per il WC24 title booting WiiBrew indica titletype = 8 e argv[0] = title ID
-in esadecimale ASCII. Il resto (apptype, launchcode) è un'ipotesi da testare.
+in esadecimale ASCII. apptype 0x80 come libwc24 di yellows8: con 0x81 una Wii
+vera (menu avviato da Priiloader) si accende ma ignora il titolo.
 
 Uso:
   nandbootinfo.py make <titleid> <uscita> [--titletype 8] [--launchcode 0] [arg ...]
@@ -36,7 +37,7 @@ def checksum(data: bytes) -> int:
     return sum(words[1:]) & 0xFFFFFFFF
 
 
-def build(title_id: int, extra_args=(), titletype=8, apptype=0x81,
+def build(title_id: int, extra_args=(), titletype=8, apptype=0x80,
           launchcode=0, launcher=SYSMENU) -> bytes:
     argv = ["%016x" % title_id, *extra_args]
     raw = [a.encode("ascii") + b"\0" for a in argv]
@@ -98,7 +99,7 @@ def main() -> None:
     m.add_argument("output")
     m.add_argument("args", nargs="*")
     m.add_argument("--titletype", type=int, default=8)
-    m.add_argument("--apptype", type=lambda s: int(s, 0), default=0x81)
+    m.add_argument("--apptype", type=lambda s: int(s, 0), default=0x80)
     m.add_argument("--launchcode", type=int, default=0)
     i = sub.add_parser("info")
     i.add_argument("file")
