@@ -22,17 +22,13 @@ curl http://<linux>:8080/status
 
 ## Le due strade
 
-| | Strada A: entry di download WC24 | Strada B: server di posta |
+| | Strada A: lista dei download WC24 | Strada B: server di posta |
 |---|---|---|
 | Endpoint | `GET /bootmail` | `POST /cgi-bin/check.cgi`, `receive.cgi`, `delete.cgi` |
-| Sulla Wii | un'entry "msgboard" in `nwc24dl.bin` che punta qui, installabile con **wc24app** di yellows8 | URL di `nwc24msg.cfg` puntati qui (`tools/nwc24msg.py set-url`) |
-| Polling | ogni N minuti (fino a 1), anche in standby | intervallo dato da `check.cgi` |
-| Riferimento | libwc24/wc24app (yellows8), che usava proprio questa strada per la boot mail | Mail-Go (RiiConnect24) |
+| Sulla Wii | una riga in `nwc24dl.bin`, aggiunta da `wii-waketask` | URL di `nwc24msg.cfg` puntati qui |
+| Polling | ogni 2 minuti richiesti, fino a circa 12 osservati | intervallo dato da `check.cgi`, non sempre rispettato |
+| Sveglia una Wii vera? | ✅ **sì** | ❌ no: la posta viene scaricata e poi scartata |
 
-La strada A è quella con cui yellows8 ha dimostrato la funzione, quindi è la prima da provare.
+Usa `--list-only`: gli ordini escono solo dalla strada A e la posta normale risponde sempre "nessun messaggio".
 
-## Cosa è ancora un'ipotesi
-
-- MIME type e nome dell'allegato `NANDBOOTINFO`: nessuna fonte li documenta.
-- `X-Wii-AppID`: di default usa l'esempio di WiiBrew (`1-AF1BF516-4842`), configurabile con `--appid`.
-- `titletype = 8` e `launchcode = 0` in `NANDBOOTINFO`.
+Perché la Wii torni in standby dopo la sincronizzazione, arma passando dal server di sincronizzazione (`POST /api/v1/wake`, porta 8091), non direttamente da qui.

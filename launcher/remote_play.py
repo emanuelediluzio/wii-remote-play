@@ -90,7 +90,7 @@ def find_dolphin(explicit: str | None) -> str:
 
 class Config:
     def __init__(self, server: str, user: Path, dolphin: str | None,
-                 wake: bool = True, wake_timeout: int = 300):
+                 wake: bool = True, wake_timeout: int = 1200):
         self.srv = Server(server)
         self.user, self.dolphin = user, find_dolphin(dolphin)
         self.nand, self.cards = user / "Wii", user / "GC" / "wrp"
@@ -228,7 +228,7 @@ def main() -> None:
     g.add_argument("--game", type=Path, help="disc image to play")
     g.add_argument("--id", help="game ID to look up in --library, e.g. RMCP01")
     ap.add_argument("--no-wake", action="store_true", help="use the saves already on the server")
-    ap.add_argument("--wake-timeout", type=int, default=300)
+    ap.add_argument("--wake-timeout", type=int, default=1200)
     ap.add_argument("--terminal", action="store_true", help="no window")
     ap.add_argument("--port", type=int, default=0, help="port of the local window (default: any)")
     ap.add_argument("--no-browser", action="store_true", help="only print the window's address")

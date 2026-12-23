@@ -68,7 +68,7 @@ class Store:
             self._save()
 
     # ------------------------------------------------------------- wake --
-    WAKE_WINDOW = 15 * 60
+    WAKE_WINDOW = 30 * 60  # the Wii may take 12+ minutes to notice the order
 
     def wake_requested(self) -> None:
         with self.lock:

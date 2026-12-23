@@ -173,3 +173,11 @@ Limiti di Dolphin (non testabili qui):
 - `STM_IDLE` chiude l'emulazione e `STM_WAKEUP` non fa nulla: niente standby.
 - Ricezione della mail, standby e accensione si provano solo sulla console.
 
+## 11. Test su una Wii vera (22-23 dicembre 2026)
+
+- **Posta normale:** scaricata e confermata (`delete.cgi`), ma `wc24recv.mbx` non cambia e la console non si accende. Provati più mittenti e formati.
+- **Lista dei download:** una voce di tipo 2 (bacheca) in `nwc24dl.bin` fa comparire un messaggio in bacheca e, con `X-Wii-Cmd: 00020002` e l'allegato `NANDBOOTINFO`, **accende la console**. Ordini ritirati dopo 2,5, 5 e 8 minuti.
+- **NANDBOOTINFO** sulla NAND dopo l'accensione è identico a quello inviato. Il menu Wii lo ignora sia con `apptype` 0x81 sia con 0x80; il motivo non è noto.
+- **Timer di 24 ore** (`misc.bin`, 0x38): zero dopo la prima accensione. Tre accensioni nello stesso giorno.
+- **Priiloader** con `wii-bootpick` come "Installed File": ordine riconosciuto → canale di sincronizzazione; accensione normale → menu Wii.
+- **Giro completo senza toccare niente:** accensione, 21 salvataggi controllati, 0 errori, ritorno in standby (luce gialla).

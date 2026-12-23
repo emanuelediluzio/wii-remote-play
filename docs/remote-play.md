@@ -10,13 +10,14 @@ continue where you left off.
 
 | Piece | Where | Status |
 |---|---|---|
-| Wake server (`server/wii_wake_server.py`) | home computer | ✅ written · HMAC verified in Dolphin · 🧪 wake on hardware |
+| Wake server (`server/wii_wake_server.py`) | home computer | ✅ wakes a real Wii |
 | Sync server + status page (`sync/`) | home computer | ✅ tested |
 | Launcher with loading-screen window (`launcher/`) | the computer you play on | ✅ tested with a fake Dolphin · 🧪 real games |
-| Wii sync homebrew (`wii-sync/`) | the Wii | ✅ full round trip in Dolphin · 🧪 NAND permissions on hardware |
+| Wii sync homebrew (`wii-sync/`) | the Wii | ✅ both directions on a real Wii |
+| Boot chooser (`wii-bootpick/`) | the Wii, started by Priiloader | ✅ on a real Wii |
 
 ```
- Launcher ──(1) /wake──► Sync server ──/arm──► Wake server ◄── check.cgi ── Wii (standby)
+ Launcher ──(1) /wake──► Sync server ──/arm──► Wake server ◄── /bootmail ── Wii (standby)
     │                        ▲                                    boot mail ──►  wakes up,
     │                        └──── (2) wii-sync: plan/upload ◄───────────────── runs wii-sync
     ├─(3) plan/download ─────┘
@@ -57,7 +58,7 @@ sides differ, open the status page (`http://<home>:8091/`) and pick one.
   and permissions). Other files are prepared in `/tmp` first.
 - Titles that are not on the Wii are skipped.
 - Reading and writing other games' saves needs a permission patch of the
-  running IOS (`perms.c`, needs AHBPROT). **Not tried on a real Wii yet.**
+  running IOS (`perms.c`, needs AHBPROT). It works on a real Wii (IOS58).
 
 ## Wake ↔ sync
 
@@ -67,14 +68,17 @@ sides differ, open the status page (`http://<home>:8091/`) and pick one.
   `make -C wii-sync CHANNEL=1 TARGET=channel BUILD=build-channel`), install the
   WAD with a WAD manager and a fresh NAND backup at hand, and pass the title ID
   to the wake server with `--title-id 0001000857525053`. Hidden titles do not
-  appear in the Wii Menu, so there is no banner that could break it. The WAD
-  booted and synced in Dolphin; **it has not been installed on a console**, and
-  the real-mode entry (`source/stub.S`) is unproven there. This repo does not
-  ship a WAD.
+  appear in the Wii Menu, so there is no banner that could break it. It is
+  installed and running on a real Wii. This repo does not ship a WAD.
+- The Wii Menu ignored the boot order, so Priiloader starts `wii-bootpick`
+  first: it uses up the order, clears the 24 h timer in `misc.bin` and starts
+  the channel. At any other power-on it starts the Wii Menu.
 - The server remembers that a wake was requested; when wii-sync finishes, it is
-  told to go back to standby (yellow LED). A manual start stays on.
-- Expect 1–3 minutes for "Waking your Wii...": KD polls at most once a minute
-  (seen in Dolphin) and the console has to boot.
+  told to go back to standby (yellow LED). A manual start stays on. Only
+  `POST /api/v1/wake` on the sync server records this; arming the wake server
+  directly does not.
+- Expect 2 to 12 minutes for "Waking your Wii...": orders were picked up after
+  2.5, 5 and 8 minutes. The launcher waits up to 20.
 
 ## From the sofa or the phone (Sunshine / Moonlight)
 
@@ -109,11 +113,14 @@ permission checks, waking from standby, GameCube cards on a real drive.
 
 ## TODO
 
-**Needs the real Wii**
-- [ ] fresh NAND backup (BootMii)
-- [ ] does the boot mail wake it from standby?
-- [ ] does the permission patch let wii-sync read and write saves?
-- [ ] install the hidden title, then the full round: wake → sync → play → sync → standby
+**Done on the real Wii (22-23 December 2026)**
+- [x] fresh NAND backup
+- [x] the boot mail wakes it from standby
+- [x] wii-sync reads and writes saves
+- [x] hidden title installed; wake → sync → standby with nobody touching it
+
+**Still to try**
+- [ ] the whole launcher round with a real game: wake → fetch → play → send home
 
 **Later**
 - [ ] `.rvz`/`.gcz` in the launcher library

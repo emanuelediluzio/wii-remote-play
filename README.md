@@ -6,14 +6,16 @@
 </p>
 
 <p align="center">
-  <img alt="status" src="https://img.shields.io/badge/status-research%20%2F%20experimental-orange">
+  <img alt="status" src="https://img.shields.io/badge/status-works%20on%20a%20real%20Wii-brightgreen">
   <img alt="console" src="https://img.shields.io/badge/console-Nintendo%20Wii-lightgrey">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
 ---
 
-> ⚠️ **Experimental project.** Nobody (as far as we know) has documented this method working on real hardware yet. It modifies system files in the NAND: **always make a full NAND backup (BootMii) before touching anything.**
+> ✅ **Works on a real Wii (23 December 2026):** woken from standby over the network three times in one day; the last time it also synced its saves and went back to standby with nobody touching it.
+>
+> ⚠️ Tested on **one** console. It modifies system files in the NAND: **always make a full NAND backup before touching anything**, and have Priiloader installed.
 
 ## 🕹️ How Remote Play works
 
@@ -38,21 +40,21 @@ python3 launcher/remote_play.py --server http://<home>:8091 \
 
 The PS5 has Remote Play: leave it in rest mode, wake it from your phone, play. The Wii doesn't. However:
 
-- In **WiiConnect24 standby** (yellow LED), the main CPU (Broadway) is off, but the secondary processor **Starlet** stays powered on and runs **IOS** with the **KD** daemon, which periodically polls a mail server.
+- In **WiiConnect24 standby** (yellow LED), the main CPU (Broadway) is off, but the secondary processor **Starlet** stays powered on and runs **IOS** with the **KD** daemon, which periodically polls a mail server and a list of downloads.
 - With **RiiConnect24**, the Wii can still stay online in standby today.
-- Wii reverse engineering documents a feature that **Nintendo never used**: **WC24 title booting**. If the Wii, while in standby, receives a special WC24 mail with a `NANDBOOTINFO` attachment, KD calls `STM_Wakeup` and **the console powers on and boots the specified title**.
+- Wii reverse engineering documents a feature that **Nintendo never used**: **WC24 title booting**. If the Wii, while in standby, downloads a special WC24 mail with a `NANDBOOTINFO` attachment, KD calls `STM_Wakeup` and **the console powers on and boots the specified title**.
 
-So: **if we control the Wii's mail server, we can wake it up by sending it an email.**
+So: **if we add our own entry to the Wii's download list, we can wake it up by serving it an email.** The normal mailbox does not work for this: see [what we learned](#-what-we-learned-on-real-hardware).
 
 ```
- ┌──────────┐   "wake up"    ┌──────────────────────┐   check.cgi (polling)   ┌───────────────┐
+ ┌──────────┐   "wake up"    ┌──────────────────────┐   GET /bootmail (poll)  ┌───────────────┐
  │  Phone   │ ─────────────► │ Our WC24 Server      │ ◄────────────────────── │ Wii in standby│
  │   / PC   │   (Tailscale)  │ (home Linux box)     │ ──── boot mail ───────► │ (yellow LED)  │
  └──────────┘                └──────────────────────┘                         └───────┬───────┘
                                                                                       │ STM_Wakeup
                                                                                       ▼
-                                                                        powers on & launches a channel
-                                                                        (Homebrew Channel, USB Loader…)
+                                                                        powers on; Priiloader runs
+                                                                        wii-bootpick → sync channel
 ```
 
 ## 🗺️ Roadmap
@@ -62,36 +64,44 @@ So: **if we control the Wii's mail server, we can wake it up by sending it an em
 | 1 | Technical documentation gathering ([docs/research.md](docs/research.md)) | ✅ |
 | 2 | Tool to read/edit `nwc24msg.cfg` (`wakeup` flag, URLs, checksum) ([tools/nwc24msg.py](tools/nwc24msg.py)) | ✅ |
 | 3 | Extraction from a real NAND dump and checksum verification ([tools/nand_extract.py](tools/nand_extract.py)) | ✅ |
-| 4 | Minimal WC24 server on home Linux machine ([server/](server/)) | 🧪 needs Wii testing |
-| 5 | Boot mail builder + `NANDBOOTINFO` attachment ([tools/nandbootinfo.py](tools/nandbootinfo.py)) | 🧪 needs Wii testing |
-| 6 | **Hardware test: does the Wii wake up?** | ⏳ |
+| 4 | Minimal WC24 server on home Linux machine ([server/](server/)) | ✅ on a real Wii |
+| 5 | Boot mail builder + `NANDBOOTINFO` attachment ([tools/nandbootinfo.py](tools/nandbootinfo.py)) | ✅ on a real Wii |
+| 6 | **Hardware test: does the Wii wake up?** | ✅ **yes**, 2.5 to 8 minutes after the order |
 | 7 | `check.cgi` + HMAC accepted by Dolphin's WiiConnect24 emulation ([research §10](docs/research.md)) | ✅ |
 | 8 | Save sync server with versions and conflicts ([sync/](sync/)) | ✅ |
 | 9 | "Play on my Wii" launcher for Dolphin ([launcher/](launcher/)) | ✅ window with loading screen |
-| 10 | Wii sync homebrew ([wii-sync/](wii-sync/)) | ✅ in Dolphin · 🧪 needs Wii testing |
+| 10 | Wii sync homebrew ([wii-sync/](wii-sync/)) | ✅ on a real Wii, both directions |
+| 10b | Unattended round: wake → sync → standby ([wii-bootpick/](wii-bootpick/)) | ✅ on a real Wii |
 | 11 | Remote access outside the LAN via **Tailscale** (home Linux as subnet router) | ⏳ |
 | 12 | Loading-screen window, Sunshine/Moonlight entry, iPhone client | 💭 |
 
-## 🧱 How It Should Work (Step by Step)
+## 🧱 Setup (step by step)
 
-1. **Modded Wii** with Homebrew Channel, BootMii/Priiloader, RiiConnect24 configured, and WiiConnect24 standby enabled.
-2. Using `tools/nwc24msg.py`, edit `/shared2/wc24/nwc24msg.cfg`:
-   - enable the **`wakeup`** flag (offset `0x3F8`, default `0`);
-   - point the mail URLs to **our server**;
-   - recalculate the **checksum** (offset `0x3FC`).
-3. A lightweight **WC24 server** runs on the home Linux machine and answers the Wii's polling requests.
-4. When we want to wake the Wii, the server queues a **boot mail** with:
-   - `X-Wii-Cmd: 00020001` or `00020002`
-   - `X-Wii-AppID: <param>-<titleid low>-<group id>`
-   - `NANDBOOTINFO` attachment containing the target title ID.
-5. On the next poll, the Wii downloads the mail, KD writes `NANDBOOTINFO` and calls `STM_Wakeup` → **the console powers on** and launches the chosen channel.
+You need a modded Wii with the Homebrew Channel, **Priiloader** and a fresh NAND backup, plus an always-on computer on the same network. CI builds every program (artifact `wii-sync`); send them to the Homebrew Channel with `tools/wiiload.py`.
 
-### Known Limitations
+1. On the Wii: Settings → WiiConnect24 **on**, standby connection **on** (yellow LED when off).
+2. Start the two servers on the home computer (commands above; add `--list-only` to the wake server).
+3. Build the hidden sync channel from your own dump (`tools/make_channel.py`) and install the WAD.
+4. Run **wii-waketask** and press A: it adds one entry to `/shared2/wc24/nwc24dl.bin` that polls `/bootmail`. It saves a copy first; button 1 removes the entry.
+5. Copy **wii-bootpick** to `apps/` on the USB drive (**wii-fetch** does it over the network). In Priiloader: *Load/Install File*, try it with **1**, install it with **A**, then *Settings → Autoboot: Installed File*.
+6. Turn the Wii off (yellow LED) and `POST /api/v1/wake` to the sync server.
 
-- ⏱️ **Not instant**: the Wii doesn't listen for incoming connections; it polls the server periodically.
-- 💿 **NAND-installed titles only**, not discs. Workaround: boot a channel (Homebrew Channel, USB Loader GX forwarder).
-- 📅 There is a **24-hour gate** tied to a timestamp in `misc.bin`: it may limit wakeups to once per day (needs verification).
-- 🔐 The `check.cgi` response is signed (HMAC `res`) and the Wii verifies it; our server's signature is accepted by Dolphin's emulation of the same check.
+The computer's address (`192.168.1.15`) is a constant in `wii-waketask` and `wii-fetch`: change it for your network.
+
+**To undo:** hold RESET at power-on → Priiloader → Settings → *Autoboot: System Menu*; then run wii-waketask and press 1.
+
+## 🔬 What we learned on real hardware
+
+- **The normal mailbox cannot wake the Wii.** Mail served through `check.cgi`/`receive.cgi` was downloaded and then discarded every time, whatever its format. The download list (a type 2, "message board" entry) works.
+- **The boot mail does wake it.** KD writes `NANDBOOTINFO` exactly as sent and powers the console on.
+- **The Wii Menu ignored the boot order** on this console (its menu is started by Priiloader; we do not know if that is the reason), with `apptype` 0x80 and 0x81. `wii-bootpick` solves it: Priiloader starts it at every power-on, it opens the sync channel if the order is ours, otherwise the Wii Menu.
+- **No 24-hour limit seen:** the timer in `misc.bin` read zero after the first wake, and three wakes in one day worked.
+
+### Known limitations
+
+- ⏱️ **Not instant**: the Wii does not listen, it polls. The entry asks for every 2 minutes; we saw gaps of up to about 12.
+- 💿 **NAND-installed titles only**, not discs.
+- 🔁 `wii-bootpick` runs at **every** power-on, adding a moment of black screen.
 
 ## 📂 Structure
 
@@ -113,7 +123,11 @@ wii-remote-play/
 │   └── client.py        # syncs a NAND-layout folder (Dolphin's Wii/ folder)
 ├── launcher/
 │   └── remote_play.py   # loading screen → sync → Dolphin → sync back → wake
-└── wii-sync/            # homebrew: reads/writes saves on the NAND and memory cards
+├── wii-sync/            # homebrew: reads/writes saves on the NAND and memory cards
+├── wii-waketask/        # adds/removes our entry in the WC24 download list
+├── wii-bootpick/        # Priiloader autoboot file: sync channel or Wii Menu
+├── wii-fetch/           # copies wii-bootpick to the USB drive over the network
+└── wii-*/               # diagnostics: maildump, wakegate, wakecfg, launch
 ```
 
 ## 🔧 Tool Usage (Experimental)
