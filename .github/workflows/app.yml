@@ -56,8 +56,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {path: files, merge-multiple: true}
-      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "Wii Remote Play $GITHUB_REF_NAME" --notes-file docs/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}

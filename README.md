@@ -41,7 +41,15 @@ One window for everything, in English or Italian ([app/](app/), written in Rust)
 - **Turn on the Wii** / **Sync the Wii**: wakes the console from anywhere, and leaves it on or puts it back to sleep.
 - **Saves changed in two places?** It asks which one to keep; the other stays on the server.
 
-**Get it:** download it from the [releases](https://github.com/emanuelediluzio/wii-remote-play/releases) or, until there is one for you, build it with [Rust](https://rustup.rs): `cd app && cargo run --release`. You also need [Dolphin](https://dolphin-emu.org). The app is not signed, so Windows and macOS warn you the first time.
+**Download it** from the [latest release](https://github.com/emanuelediluzio/wii-remote-play/releases/latest), then install [Dolphin](https://dolphin-emu.org):
+
+| System | File | First start |
+|---|---|---|
+| Windows | `wii-remote-play-windows-x86_64.zip` | Unzip and open the program. If SmartScreen stops it: *More info → Run anyway* |
+| macOS (Intel and Apple) | `wii-remote-play-macos-universal.zip` | Unzip and open the app. If macOS stops it: *System Settings → Privacy & Security → Open Anyway* |
+| Linux (x86-64) | `wii-remote-play-linux-x86_64.tar.gz` | Unpack and run `wii-remote-play` |
+
+Those warnings appear because the app is not signed. If you prefer to build it yourself: `cd app && cargo run --release` with [Rust](https://rustup.rs).
 
 At the first start it asks for the address of your home server, your games folder and Dolphin. Then use *Set up the controllers in Dolphin*, since the app keeps its own Dolphin settings.
 
