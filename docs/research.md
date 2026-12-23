@@ -143,7 +143,7 @@ Done with `tools/nand_extract.py` on a BootMii dump (`nand.bin` with ECC + `keys
 ## 9. Open questions
 
 1. Why did the system menu ignore the boot order on our console?
-2. How does the 24 h gate in `misc.bin` behave when the system menu is skipped? One of our four wake orders did not work (section 11).
+2. When does KD set the 24 h gate in `misc.bin`? We always read zero.
 3. How often does KD really poll the download list? We ask for 2 minutes and saw up to about 12.
 
 ## 10. Tests in Dolphin 2609b (December 2026)
@@ -162,9 +162,10 @@ What Dolphin cannot test:
 ## 11. Tests on a real Wii (22-23 December 2026)
 
 - **Normal mail:** downloaded and confirmed (`delete.cgi`), but `wc24recv.mbx` does not change and the console does not turn on. Several senders and formats tried.
-- **Download list:** a type 2 (message board) entry in `nwc24dl.bin` shows a message on the board and, with `X-Wii-Cmd: 00020002` and the `NANDBOOTINFO` attachment, **turns the console on**. Orders picked up after 2.5, 5 and 8 minutes.
+- **Download list:** a type 2 (message board) entry in `nwc24dl.bin` shows a message on the board and, with `X-Wii-Cmd: 00020002` and the `NANDBOOTINFO` attachment, **turns the console on**. Orders picked up after 2.5 to 8 minutes.
 - **NANDBOOTINFO** on the NAND after power-on is identical to the one sent. The Wii Menu ignores it with `apptype` 0x81 and 0x80; the reason is unknown.
 - **24-hour timer** (`misc.bin`, 0x38): zero after the first wake.
 - **Priiloader** with `wii-bootpick` as "Installed File": order recognised → sync channel; normal power-on → Wii Menu.
 - **Whole round with nobody touching it:** power-on, 21 saves checked, 0 errors, back to standby (yellow light).
-- **Not reliable yet:** a fourth order the same day, the first one after a round that skipped the Wii Menu, was picked up but no sync followed. The 24-hour timer is a suspect; not verified.
+- **Order while the Wii is on:** one order was picked up but not carried out. It was still in `wc24recv.mbx` an hour later and the 24-hour timer was zero, which fits WiiBrew's note that KD keeps the mail while the console is on. The next order, sent in standby, worked.
+- **From the desktop app:** pressing Play woke the Wii, synced its saves, put it back to standby and opened the game in Dolphin with those saves, in a little over 3 minutes.

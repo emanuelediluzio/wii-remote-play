@@ -367,8 +367,8 @@ impl App {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(format!("{} {}", t("Order sent. Waiting for the Wii:", "Ordine inviato. Aspetto la Wii:"), clock(o.since.elapsed()))).strong());
                         ui.label(RichText::new(t(
-                            "It looks for orders every few minutes, so this can take up to 12.",
-                            "Controlla gli ordini ogni qualche minuto: può volercene anche 12.")).small().color(SOFT));
+                            "This can take up to 12 minutes. The Wii must be in standby, with the yellow light.",
+                            "Possono volerci anche 12 minuti. La Wii dev'essere in standby, con la luce gialla.")).small().color(SOFT));
                     });
                     ui.allocate_space(vec2(ui.available_width(), 0.0));
                 });
@@ -656,7 +656,7 @@ impl App {
             let mut close = false;
             match &end {
                 None if waiting => {
-                    ui.label(RichText::new(t("It can take up to 12 minutes: the Wii checks for orders only now and then.", "Può volerci fino a 12 minuti: la Wii controlla gli ordini solo ogni tanto.")).small().color(SOFT));
+                    ui.label(RichText::new(t("It can take up to 12 minutes. The Wii must be in standby, with the yellow light.", "Può volerci fino a 12 minuti. La Wii dev'essere in standby, con la luce gialla.")).small().color(SOFT));
                     if ui.add(primary(t("Play now with the last saves", "Gioca subito con gli ultimi salvataggi"))).clicked() {
                         s.skip_wait.store(true, Relaxed);
                     }
