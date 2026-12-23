@@ -1,4 +1,5 @@
-<h1 align="center">🎮 Wii Remote Play</h1>
+<p align="center"><img src="docs/img/logo.svg" width="128" alt="Wii Remote Play logo"></p>
+<h1 align="center">Wii Remote Play</h1>
 
 <p align="center">
   <b>Press "Play on my Wii" anywhere and continue your game with your real Wii's progress.</b><br>
@@ -8,14 +9,33 @@
 <p align="center">
   <img alt="status" src="https://img.shields.io/badge/status-works%20on%20a%20real%20Wii-brightgreen">
   <img alt="console" src="https://img.shields.io/badge/console-Nintendo%20Wii-lightgrey">
+  <img alt="app" src="https://img.shields.io/badge/app-Windows%20%7C%20macOS%20%7C%20Linux-1d7fe0">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
+
+<p align="center"><img src="docs/img/app.png" width="760" alt="The app: a library of games with a Play button, and buttons to turn on and sync the Wii"></p>
 
 ---
 
 > ✅ **Works on a real Wii (23 December 2026):** woken from standby over the network three times in one day; the last time it also synced its saves and went back to standby with nobody touching it.
 >
 > ⚠️ Tested on **one** console. It modifies system files in the NAND: **always make a full NAND backup before touching anything**, and have Priiloader installed.
+
+> 🎮 **You play in Dolphin on your computer, with your Wii's saves.** The picture is not streamed from the console. Games come from your own backups: this project does not include or download any.
+
+## 🖥️ The app
+
+One window for everything, in English or Italian ([app/](app/), written in Rust):
+
+- **Play**: wakes the Wii, fetches its saves, opens Dolphin on the game and, when you close it, sends your progress back to the Wii.
+- **Turn on the Wii** / **Sync the Wii**: wakes the console from anywhere, and leaves it on or puts it back to sleep.
+- **Saves changed in two places?** It asks which one to keep; the other stays on the server.
+
+**Get it:** download it from the [releases](https://github.com/emanuelediluzio/wii-remote-play/releases) or, until there is one for you, build it with [Rust](https://rustup.rs): `cd app && cargo run --release`. You also need [Dolphin](https://dolphin-emu.org). The app is not signed, so Windows and macOS warn you the first time.
+
+At the first start it asks for the address of your home server, your games folder and Dolphin. Then use *Set up the controllers in Dolphin*, since the app keeps its own Dolphin settings.
+
+It needs the home server and a Wii prepared as in [Setup](#-setup-step-by-step). To play away from home, put the computers on the same [Tailscale](https://tailscale.com) network and use the server's Tailscale address. **Never expose the server to the internet:** it has no password.
 
 ## 🕹️ How Remote Play works
 
@@ -27,14 +47,11 @@
 All behind a loading screen. Saves are versioned on the server; if a save changed on both sides, both copies are kept and you choose. Design, API and TODO: [docs/remote-play.md](docs/remote-play.md).
 
 ```bash
-# home computer
-python3 server/wii_wake_server.py --friend-code <16 digits> --title-id <wii-sync channel>
-python3 sync/sync_server.py --wake-url http://127.0.0.1:8080
-
-# where you play: opens a window with your games
-python3 launcher/remote_play.py --server http://<home>:8091 \
-    --dolphin-user ~/wii-remote-play/dolphin --library ~/wii/library
+# home computer (Linux): starts both servers, now and at every boot
+sh server/install-services.sh <your Wii's 16-digit friend code>
 ```
+
+Without the app, `launcher/remote_play.py` does the same from Python.
 
 ## 💡 Waking the Wii
 
@@ -69,18 +86,18 @@ So: **if we add our own entry to the Wii's download list, we can wake it up by s
 | 6 | **Hardware test: does the Wii wake up?** | ✅ **yes**, 2.5 to 8 minutes after the order |
 | 7 | `check.cgi` + HMAC accepted by Dolphin's WiiConnect24 emulation ([research §10](docs/research.md)) | ✅ |
 | 8 | Save sync server with versions and conflicts ([sync/](sync/)) | ✅ |
-| 9 | "Play on my Wii" launcher for Dolphin ([launcher/](launcher/)) | ✅ window with loading screen |
+| 9 | Desktop app for Windows, macOS and Linux ([app/](app/)) | ✅ |
 | 10 | Wii sync homebrew ([wii-sync/](wii-sync/)) | ✅ on a real Wii, both directions |
 | 10b | Unattended round: wake → sync → standby ([wii-bootpick/](wii-bootpick/)) | ✅ on a real Wii |
 | 11 | Remote access outside the LAN via **Tailscale** (home Linux as subnet router) | ⏳ |
-| 12 | Loading-screen window, Sunshine/Moonlight entry, iPhone client | 💭 |
+| 12 | iPhone client | 💭 |
 
 ## 🧱 Setup (step by step)
 
 You need a modded Wii with the Homebrew Channel, **Priiloader** and a fresh NAND backup, plus an always-on computer on the same network. CI builds every program (artifact `wii-sync`); send them to the Homebrew Channel with `tools/wiiload.py`.
 
 1. On the Wii: Settings → WiiConnect24 **on**, standby connection **on** (yellow LED when off).
-2. Start the two servers on the home computer (commands above; add `--list-only` to the wake server).
+2. Start the two servers on the home computer: `sh server/install-services.sh <friend code>`. Give that computer a fixed address in your router.
 3. Build the hidden sync channel from your own dump (`tools/make_channel.py`) and install the WAD.
 4. Run **wii-waketask** and press A: it adds one entry to `/shared2/wc24/nwc24dl.bin` that polls `/bootmail`. It saves a copy first; button 1 removes the entry.
 5. Copy **wii-bootpick** to `apps/` on the USB drive (**wii-fetch** does it over the network). In Priiloader: *Load/Install File*, try it with **1**, install it with **A**, then *Settings → Autoboot: Installed File*.
@@ -117,12 +134,14 @@ wii-remote-play/
 │   └── nwc24msg.py      # reads/edits nwc24msg.cfg and recalculates the checksum
 ├── server/
 │   └── wii_wake_server.py  # WC24 server: /arm, /bootmail, check/receive/delete.cgi
+│   └── install-services.sh # starts both servers at every boot
 ├── sync/
 │   ├── sync_server.py   # versioned save store + /wake
 │   ├── store.py         # versions, per-device bases, conflicts
 │   └── client.py        # syncs a NAND-layout folder (Dolphin's Wii/ folder)
+├── app/                 # the desktop app (Rust)
 ├── launcher/
-│   └── remote_play.py   # loading screen → sync → Dolphin → sync back → wake
+│   └── remote_play.py   # the same session from Python
 ├── wii-sync/            # homebrew: reads/writes saves on the NAND and memory cards
 ├── wii-waketask/        # adds/removes our entry in the WC24 download list
 ├── wii-bootpick/        # Priiloader autoboot file: sync channel or Wii Menu

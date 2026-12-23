@@ -19,7 +19,7 @@ API (JSON, v1)
   PUT  /api/v1/blobs/<sha1>            raw bytes (checked against sha1)
   GET  /api/v1/blobs/<sha1>
   GET  /api/v1/status                  devices, titles, conflicts, games
-  POST /api/v1/wake                    arms the wake server (--wake-url)
+  POST /api/v1/wake                    {"stay_on": bool}: arms the wake server (--wake-url)
 
 Standard library only. No authentication: LAN / tailnet only.
 """
@@ -137,7 +137,8 @@ class Handler(BaseHTTPRequestHandler):
         if not (self.headers.get("Content-Type") or "").startswith("application/json"):
             return self._json(415, {"error": "Content-Type must be application/json"})
         if p == ["api", "v1", "wake"]:
-            return self._wake()
+            body = self._json_body()
+            return self._wake(isinstance(body, dict) and body.get("stay_on") is True)
         body = self._json_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
@@ -175,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": self.store.resolve(tid, n)})
         self._json(404, {"error": "not found"})
 
-    def _wake(self):
+    def _wake(self, stay_on: bool):
         if not self.wake_url:
             return self._json(501, {"error": "no --wake-url configured"})
         try:
@@ -184,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass                    # any 2xx means armed
         except OSError as e:
             return self._json(502, {"error": f"wake server: {e}"})
-        self.store.wake_requested()
+        self.store.wake_requested(stay_on)
         return self._json(200, {"ok": True})
 
 

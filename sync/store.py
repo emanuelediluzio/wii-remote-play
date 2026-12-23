@@ -70,9 +70,10 @@ class Store:
     # ------------------------------------------------------------- wake --
     WAKE_WINDOW = 30 * 60  # the Wii may take 12+ minutes to notice the order
 
-    def wake_requested(self) -> None:
+    def wake_requested(self, stay_on: bool = False) -> None:
+        """Remember a remote wake; with stay_on the Wii is left on afterwards."""
         with self.lock:
-            self.state["wake"] = time.time()
+            self.state["wake"] = 0 if stay_on else time.time()
             self._save()
 
     def device_done(self, device: str) -> bool:
