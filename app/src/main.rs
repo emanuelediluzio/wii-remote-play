@@ -144,6 +144,16 @@ fn step_name(step: Step) -> &'static str {
     }
 }
 
+/// A turning arc. egui's own spinner redraws without pause, which keeps a CPU
+/// core busy for as long as the game runs; this one moves four times a second.
+fn busy(ui: &Ui, rect: egui::Rect) {
+    let turn = (ui.input(|i| i.time) * 4.0).floor() as f32 * std::f32::consts::TAU / 8.0;
+    let r = rect.width() / 2.0 - 2.0;
+    let arc = (0..=18).map(|i| rect.center() + r * egui::Vec2::angled(turn + i as f32 * 0.25)).collect();
+    ui.painter().add(egui::Shape::line(arc, Stroke::new(2.5_f32, BLUE)));
+    ui.ctx().request_repaint_after(Duration::from_millis(250));
+}
+
 fn card() -> Frame {
     Frame::new()
         .fill(Color32::WHITE)
@@ -363,7 +373,8 @@ impl App {
         if let Some(o) = &self.order {
             card().show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    let (dot, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                    busy(ui, dot);
                     ui.vertical(|ui| {
                         ui.label(RichText::new(format!("{} {}", t("Order sent. Waiting for the Wii:", "Ordine inviato. Aspetto la Wii:"), clock(o.since.elapsed()))).strong());
                         ui.label(RichText::new(t(
@@ -453,7 +464,8 @@ impl App {
             ui.add_space(60.0);
             ui.vertical_centered(|ui| {
                 if self.scanning {
-                    ui.spinner();
+                    let (dot, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                    busy(ui, dot);
                 } else {
                     ui.label(RichText::new(t("No games in this folder", "Nessun gioco in questa cartella")).strong());
                     ui.label(RichText::new(self.cfg.library.display().to_string()).color(SOFT));
@@ -614,7 +626,7 @@ impl App {
                             let (dot, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
                             let c = dot.center();
                             match state {
-                                State::Running if end.is_none() => egui::Spinner::new().paint_at(ui, dot.shrink(1.0)),
+                                State::Running if end.is_none() => busy(ui, dot),
                                 State::Done => {
                                     ui.painter().circle_filled(c, 9.0, GREEN);
                                     let w = Stroke::new(2.0_f32, Color32::WHITE);

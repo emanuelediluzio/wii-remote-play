@@ -26,7 +26,7 @@
 
 > ✅ **Works on a real Wii (23 December 2026):** woken from standby over the network, it synced its saves and went back to standby with nobody touching it.
 >
-> 🟡 **The Wii must be in standby (yellow light) when the order arrives.** Four orders worked that day; a fifth was not carried out, most likely because the console was already on.
+> 🟡 **Leave the Wii in standby, with the yellow light.** See [the light tells you if it will work](#-the-light-tells-you-if-it-will-work).
 >
 > ⚠️ Tested on **one** console. It modifies system files in the NAND: **always make a full NAND backup before touching anything**, and have Priiloader installed.
 
@@ -36,7 +36,7 @@
 
 One window for everything, in English or Italian ([app/](app/), written in Rust):
 
-- **Play**: wakes the Wii, fetches its saves, opens Dolphin on the game and, when you close it, sends your progress back to the Wii.
+- **Play** (Wii in standby, yellow light): wakes the Wii, fetches its saves, opens Dolphin on the game and, when you close it, sends your progress back to the Wii.
 - **Turn on the Wii** / **Sync the Wii**: wakes the console from anywhere, and leaves it on or puts it back to sleep.
 - **Saves changed in two places?** It asks which one to keep; the other stays on the server.
 
@@ -45,6 +45,19 @@ One window for everything, in English or Italian ([app/](app/), written in Rust)
 At the first start it asks for the address of your home server, your games folder and Dolphin. Then use *Set up the controllers in Dolphin*, since the app keeps its own Dolphin settings.
 
 It needs the home server and a Wii prepared as in [Setup](#-setup-step-by-step). To play away from home, put the computers on the same [Tailscale](https://tailscale.com) network and use the server's Tailscale address. **Never expose the server to the internet:** it has no password.
+
+## 🟡 The light tells you if it will work
+
+Before you press **Play**, **Turn on the Wii** or **Sync the Wii**, the console must be in standby:
+
+| Light on the Wii | State | Will the order work? |
+|---|---|---|
+| 🟡 Yellow | Standby, connected | ✅ **Yes**, within about 12 minutes |
+| 🟢 Green | On | ❌ No: the order is not carried out while it is on |
+| 🔴 Red | Off, not connected | ❌ No: it cannot receive orders |
+
+- **Green?** Press Power once on the console or the remote, and check that the light turns yellow.
+- **Red?** Turn it on, go to *Wii Settings → WiiConnect24*, set WiiConnect24 **and** *Standby Connection* to **On**, then press Power once. Do not hold the button: that turns it off completely.
 
 ## 🕹️ How Remote Play works
 
@@ -110,7 +123,7 @@ You need a modded Wii with the Homebrew Channel, **Priiloader** and a fresh NAND
 3. Build the hidden sync channel from your own dump (`tools/make_channel.py`) and install the WAD.
 4. Run **wii-waketask** and press A: it adds one entry to `/shared2/wc24/nwc24dl.bin` that polls `/bootmail`. It saves a copy first; button 1 removes the entry.
 5. Copy **wii-bootpick** to `apps/` on the USB drive (**wii-fetch** does it over the network). In Priiloader: *Load/Install File*, try it with **1**, install it with **A**, then *Settings → Autoboot: Installed File*.
-6. Turn the Wii off (yellow LED) and `POST /api/v1/wake` to the sync server.
+6. Turn the Wii off with one press of Power, **check that the light is yellow**, and `POST /api/v1/wake` to the sync server.
 
 The computer's address (`192.168.1.15`) is a constant in `wii-waketask` and `wii-fetch`: change it for your network.
 
